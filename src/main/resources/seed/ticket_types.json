@@ -1,0 +1,392 @@
+[
+  {
+    "code": "REGISTRATION_ISSUE",
+    "name": "Registration Issue",
+    "description": "Problems signing up, such as form errors, duplicate email/mobile errors, or incomplete registration steps.",
+    "displayOrder": 1
+  },
+  {
+    "code": "LOGIN_PASSWORD_ISSUE",
+    "name": "Login / Password Issue",
+    "description": "Unable to log in, forgotten password, reset link not received, or account locked after failed attempts.",
+    "displayOrder": 2
+  },
+  {
+    "code": "EMAIL_MOBILE_VERIFICATION_ISSUE",
+    "name": "Email / Mobile Verification Issue",
+    "description": "OTP or verification link not received, expired, or failing to verify email address or phone number.",
+    "displayOrder": 3
+  },
+  {
+    "code": "PROFILE_VERIFICATION_ISSUE",
+    "name": "Profile Verification Issue",
+    "description": "Problems with ID or document verification, delayed approval, rejected documents, or missing verified badge.",
+    "displayOrder": 4
+  },
+  {
+    "code": "PROFILE_EDIT_UPDATE_ISSUE",
+    "name": "Profile Edit / Update Issue",
+    "description": "Unable to edit or save profile details such as education, occupation, family details, or about section.",
+    "displayOrder": 5
+  },
+  {
+    "code": "PHOTO_UPLOAD_APPROVAL_ISSUE",
+    "name": "Photo Upload / Approval Issue",
+    "description": "Photo upload failures, rejected or pending photos, wrong photo order, or request to change or remove a photo.",
+    "displayOrder": 6
+  },
+  {
+    "code": "HOROSCOPE_ISSUE",
+    "name": "Horoscope Issue",
+    "description": "Problems uploading or generating a horoscope, incorrect star/rasi details, or horoscope compatibility not displaying.",
+    "displayOrder": 7
+  },
+  {
+    "code": "PARTNER_PREFERENCE_SEARCH_ISSUE",
+    "name": "Partner Preference / Search Issue",
+    "description": "Search filters or partner preferences not saving or not returning expected results.",
+    "displayOrder": 8
+  },
+  {
+    "code": "MATCH_RECOMMENDATION_ISSUE",
+    "name": "Match Recommendation Issue",
+    "description": "Irrelevant, repeated, or missing match suggestions, or recommendations not matching saved preferences.",
+    "displayOrder": 9
+  },
+  {
+    "code": "INTEREST_CONNECTION_REQUEST_ISSUE",
+    "name": "Interest / Connection Request Issue",
+    "description": "Problems sending, accepting, declining, or withdrawing interests, or request status not updating.",
+    "displayOrder": 10
+  },
+  {
+    "code": "CHAT_MESSAGING_ISSUE",
+    "name": "Chat / Messaging Issue",
+    "description": "Messages not sending or delivering, chat unavailable, or conversation history missing.",
+    "displayOrder": 11
+  },
+  {
+    "code": "CONTACT_DETAILS_ACCESS_ISSUE",
+    "name": "Contact Details Access Issue",
+    "description": "Unable to view or unlock contact details after eligibility or purchase, or incorrect contact details shown.",
+    "displayOrder": 12
+  },
+  {
+    "code": "REPORT_FAKE_FRAUDULENT_PROFILE",
+    "name": "Report Fake / Fraudulent Profile",
+    "description": "Report a profile suspected of using false identity, stolen photos, or misleading information.",
+    "displayOrder": 13
+  },
+  {
+    "code": "REPORT_ABUSE_HARASSMENT",
+    "name": "Report Abuse / Harassment",
+    "description": "Report inappropriate messages, harassment, threats, or unsolicited and offensive behavior from another member.",
+    "displayOrder": 14
+  },
+  {
+    "code": "REPORT_FINANCIAL_SCAM",
+    "name": "Report Financial Scam",
+    "description": "Report members asking for money, gifts, or financial details, or suspicious investment or marriage-fraud attempts.",
+    "displayOrder": 15
+  },
+  {
+    "code": "PRIVACY_VISIBILITY_SETTINGS",
+    "name": "Privacy & Visibility Settings",
+    "description": "Issues with photo privacy, profile visibility, blocking or ignoring members, or hiding profile from search.",
+    "displayOrder": 16
+  },
+  {
+    "code": "PROFILE_DEACTIVATION_DELETION",
+    "name": "Profile Deactivation / Deletion",
+    "description": "Request to hide, deactivate, or permanently delete a profile, including marking as married or engaged.",
+    "displayOrder": 17
+  },
+  {
+    "code": "ACCOUNT_REACTIVATION",
+    "name": "Account Reactivation",
+    "description": "Request to restore a deactivated, expired, or hidden profile.",
+    "displayOrder": 18
+  },
+  {
+    "code": "ACCOUNT_SUSPENDED_BLOCKED_APPEAL",
+    "name": "Account Suspended / Blocked Appeal",
+    "description": "Appeal against account suspension, profile rejection, or content moderation decisions.",
+    "displayOrder": 19
+  },
+  {
+    "code": "DUPLICATE_PROFILE_MERGE_REQUEST",
+    "name": "Duplicate Profile / Merge Request",
+    "description": "Multiple profiles for the same person or request to merge or remove a duplicate account.",
+    "displayOrder": 20
+  },
+  {
+    "code": "SUBSCRIPTION_PLAN_ISSUE",
+    "name": "Subscription / Plan Issue",
+    "description": "Plan not activated after purchase, wrong plan benefits, upgrade or downgrade problems, or renewal and expiry queries.",
+    "displayOrder": 21
+  },
+  {
+    "code": "PAYMENT_FAILURE",
+    "name": "Payment Failure",
+    "description": "Payment declined or stuck, amount debited but service not activated, or gateway errors during checkout.",
+    "displayOrder": 22
+  },
+  {
+    "code": "REFUND_REQUEST",
+    "name": "Refund Request",
+    "description": "Request for refund due to duplicate charge, failed service delivery, or eligible plan cancellation.",
+    "displayOrder": 23
+  },
+  {
+    "code": "INVOICE_BILLING_QUERY",
+    "name": "Invoice / Billing Query",
+    "description": "Request for invoice or receipt, GST or billing detail corrections, and payment history questions.",
+    "displayOrder": 24
+  },
+  {
+    "code": "NOTIFICATION_ISSUE",
+    "name": "Notification Issue",
+    "description": "Email, SMS, or push notifications not received, too frequent, or incorrectly configured.",
+    "displayOrder": 25
+  },
+  {
+    "code": "MATCHMAKER_ASSISTED_SERVICE_REQUEST",
+    "name": "Matchmaker / Assisted Service Request",
+    "description": "Request for relationship manager or matchmaker assistance, callback, or help with assisted matchmaking services.",
+    "displayOrder": 26
+  },
+  {
+    "code": "SUCCESS_STORY_SUBMISSION_REMOVAL",
+    "name": "Success Story Submission / Removal",
+    "description": "Submit a success story after marriage, or request edit or removal of a published story.",
+    "displayOrder": 27
+  },
+  {
+    "code": "DATA_PRIVACY_REQUEST",
+    "name": "Data Privacy Request",
+    "description": "Request to download, correct, or delete personal data, or withdraw consent for data processing.",
+    "displayOrder": 28
+  },
+  {
+    "code": "TECHNICAL_BUG_ERROR",
+    "name": "Technical Bug / Error",
+    "description": "Application errors, broken pages, crashes, slow loading, or unexpected behavior on web or mobile.",
+    "displayOrder": 29
+  },
+  {
+    "code": "BROWSER_DEVICE_COMPATIBILITY",
+    "name": "Browser / Device Compatibility",
+    "description": "Layout or functionality problems on specific browsers, devices, or screen sizes.",
+    "displayOrder": 30
+  },
+  {
+    "code": "FEATURE_REQUEST",
+    "name": "Feature Request",
+    "description": "Suggestion for a new feature or improvement to the platform.",
+    "displayOrder": 31
+  },
+  {
+    "code": "FEEDBACK_COMPLAINT",
+    "name": "Feedback / Complaint",
+    "description": "General feedback, service complaint, or experience with support or other members.",
+    "displayOrder": 32
+  },
+  {
+    "code": "PROFILE_NOT_VISIBLE_IN_SEARCH",
+    "name": "Profile Not Visible in Search",
+    "description": "Profile not appearing in other members' search results or recommendations despite being active.",
+    "displayOrder": 33
+  },
+  {
+    "code": "SHORTLIST_SAVED_PROFILES_ISSUE",
+    "name": "Shortlist / Saved Profiles Issue",
+    "description": "Unable to shortlist, save, or remove profiles, or the shortlist is missing or incorrect.",
+    "displayOrder": 34
+  },
+  {
+    "code": "PROFILE_VIEWS_VISITORS_ISSUE",
+    "name": "Profile Views / Visitors Issue",
+    "description": "Profile visitor or 'who viewed me' list not updating, incomplete, or unavailable for the current plan.",
+    "displayOrder": 35
+  },
+  {
+    "code": "PROFILE_COMPLETION_ISSUE",
+    "name": "Profile Completion Issue",
+    "description": "Profile completion score not updating, or required sections blocking completion.",
+    "displayOrder": 36
+  },
+  {
+    "code": "PROFILE_MANAGED_BY_CHANGE",
+    "name": "Profile Managed-By Change",
+    "description": "Request to change who manages the profile (self, parent, sibling, relative) or add family access.",
+    "displayOrder": 37
+  },
+  {
+    "code": "LOCKED_FIELD_CHANGE_REQUEST",
+    "name": "Locked Field Change Request",
+    "description": "Request to change fields locked after registration, such as name, date of birth, gender, or profile created for.",
+    "displayOrder": 38
+  },
+  {
+    "code": "MARITAL_STATUS_UPDATE",
+    "name": "Marital Status Update",
+    "description": "Request to correct or update marital status, including divorced, widowed, or annulled status.",
+    "displayOrder": 39
+  },
+  {
+    "code": "CONTACT_NUMBER_EMAIL_CHANGE",
+    "name": "Contact Number / Email Change",
+    "description": "Request to change registered mobile number or email address, including when the old one is no longer accessible.",
+    "displayOrder": 40
+  },
+  {
+    "code": "MISSING_DROPDOWN_OPTION",
+    "name": "Missing Dropdown Option",
+    "description": "A required option is missing from a dropdown, such as community, education, occupation, or location.",
+    "displayOrder": 41
+  },
+  {
+    "code": "LANGUAGE_REGIONAL_SETTINGS_ISSUE",
+    "name": "Language / Regional Settings Issue",
+    "description": "Problems with language selection, translated content, or regional formatting such as dates and units.",
+    "displayOrder": 42
+  },
+  {
+    "code": "UNAUTHORIZED_ACCESS_ACCOUNT_COMPROMISE",
+    "name": "Unauthorized Access / Account Compromise",
+    "description": "Suspected hacking, unknown logins, or profile changes the member did not make.",
+    "displayOrder": 43
+  },
+  {
+    "code": "TWO_FACTOR_SECURITY_SETTINGS_ISSUE",
+    "name": "Two-Factor / Security Settings Issue",
+    "description": "Problems enabling, disabling, or recovering two-factor authentication and other security settings.",
+    "displayOrder": 44
+  },
+  {
+    "code": "SPAM_UNSOLICITED_PROMOTION_REPORT",
+    "name": "Spam / Unsolicited Promotion Report",
+    "description": "Report of members or external parties sending promotional messages, links, or solicitations.",
+    "displayOrder": 45
+  },
+  {
+    "code": "UNDERAGE_AGE_POLICY_VIOLATION_REPORT",
+    "name": "Underage / Age Policy Violation Report",
+    "description": "Report of a profile that appears to belong to a person below the permitted marriageable age.",
+    "displayOrder": 46
+  },
+  {
+    "code": "ALREADY_MARRIED_MISREPRESENTED_STATUS_REPORT",
+    "name": "Already Married / Misrepresented Status Report",
+    "description": "Report of a member who is married, engaged, or otherwise misrepresenting marital status.",
+    "displayOrder": 47
+  },
+  {
+    "code": "INAPPROPRIATE_PHOTO_CONTENT_REPORT",
+    "name": "Inappropriate Photo / Content Report",
+    "description": "Report of explicit, offensive, or otherwise inappropriate photos or profile text.",
+    "displayOrder": 48
+  },
+  {
+    "code": "MISLEADING_PROFILE_INFORMATION_REPORT",
+    "name": "Misleading Profile Information Report",
+    "description": "Report of inaccurate details such as age, income, education, or occupation.",
+    "displayOrder": 49
+  },
+  {
+    "code": "OFFLINE_MEETING_SAFETY_CONCERN",
+    "name": "Offline Meeting Safety Concern",
+    "description": "Safety concern arising from a planned or past in-person meeting with a member.",
+    "displayOrder": 50
+  },
+  {
+    "code": "BLOCK_UNBLOCK_ISSUE",
+    "name": "Block / Unblock Issue",
+    "description": "Unable to block, unblock, or report a member, or a blocked member still able to contact.",
+    "displayOrder": 51
+  },
+  {
+    "code": "AUTO_RENEWAL_CANCEL_SUBSCRIPTION",
+    "name": "Auto-Renewal / Cancel Subscription",
+    "description": "Request to cancel auto-renewal, unexpected renewal charges, or subscription cancellation not taking effect.",
+    "displayOrder": 52
+  },
+  {
+    "code": "COUPON_PROMO_REFERRAL_CODE_ISSUE",
+    "name": "Coupon / Promo / Referral Code Issue",
+    "description": "Promo, coupon, or referral code not applying, expired, or reward not credited.",
+    "displayOrder": 53
+  },
+  {
+    "code": "CREDITS_WALLET_BOOST_ISSUE",
+    "name": "Credits / Wallet / Boost Issue",
+    "description": "Profile boost, highlight, contact credits, or wallet balance not credited or deducted incorrectly.",
+    "displayOrder": 54
+  },
+  {
+    "code": "HOROSCOPE_MATCHING_CONSULTATION_REQUEST",
+    "name": "Horoscope Matching Consultation Request",
+    "description": "Request for astrologer assistance or detailed horoscope matching beyond automated compatibility.",
+    "displayOrder": 55
+  },
+  {
+    "code": "BACKGROUND_VERIFICATION_REQUEST",
+    "name": "Background Verification Request",
+    "description": "Request for additional verification of a match, such as employment, education, or identity checks.",
+    "displayOrder": 56
+  },
+  {
+    "code": "CALLBACK_SUPPORT_CONTACT_REQUEST",
+    "name": "Callback / Support Contact Request",
+    "description": "Request for a phone, email, or WhatsApp callback from the support team.",
+    "displayOrder": 57
+  },
+  {
+    "code": "SUPPORT_ESCALATION_DELAYED_RESPONSE",
+    "name": "Support Escalation / Delayed Response",
+    "description": "Escalate a ticket that has gone unanswered, been closed prematurely, or remains unresolved.",
+    "displayOrder": 58
+  },
+  {
+    "code": "EVENT_MEETUP_REGISTRATION_ISSUE",
+    "name": "Event / Meetup Registration Issue",
+    "description": "Problems registering for, cancelling, or attending platform events and meetups.",
+    "displayOrder": 59
+  },
+  {
+    "code": "MOBILE_APP_ISSUE",
+    "name": "Mobile App Issue",
+    "description": "App-specific problems such as install failures, crashes, login loops, or push notification registration.",
+    "displayOrder": 60
+  },
+  {
+    "code": "EMAIL_SUBSCRIPTION_UNSUBSCRIBE",
+    "name": "Email Subscription / Unsubscribe",
+    "description": "Request to change email preferences or unsubscribe from newsletters and promotional mail.",
+    "displayOrder": 61
+  },
+  {
+    "code": "ACCESSIBILITY_ISSUE",
+    "name": "Accessibility Issue",
+    "description": "Difficulty using the platform due to accessibility barriers such as screen reader support or contrast.",
+    "displayOrder": 62
+  },
+  {
+    "code": "TERMS_POLICY_QUERY",
+    "name": "Terms / Policy Query",
+    "description": "Questions about terms of use, privacy policy, refund policy, or community guidelines.",
+    "displayOrder": 63
+  },
+  {
+    "code": "LEGAL_LAW_ENFORCEMENT_REQUEST",
+    "name": "Legal / Law Enforcement Request",
+    "description": "Legal notices, court orders, or law enforcement requests relating to a member or profile.",
+    "displayOrder": 64
+  },
+  {
+    "code": "OTHER",
+    "name": "Other",
+    "description": "Any issue that does not fit the listed categories.",
+    "displayOrder": 65
+  }
+]

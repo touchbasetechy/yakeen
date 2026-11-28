@@ -208,9 +208,11 @@ class DBoardController {
 
     // Category to show: an explicit ?categoryId= (only if it is in the list above),
     // otherwise the first category in the list.
-    Long requestedCategoryId = categoryIds.get(0)
-    HobbyCategory selectedCategory = (requestedCategoryId ? hobbyCategories.find { it.id == requestedCategoryId } : null) ?: hobbyCategories.first()
-
+// Explicit ?categoryId= (honoured only if it's in the list), else the first category, else null
+    Long requestedCategoryId = params.long('categoryId')
+    HobbyCategory selectedCategory =
+      (requestedCategoryId ? hobbyCategories.find { it.id == requestedCategoryId } : null) ?:
+        (hobbyCategories ? hobbyCategories[0] : null)
 //    def hobbies = []
 //    long totalCount = 0
 
@@ -227,9 +229,8 @@ class DBoardController {
 //      hobbies = page
 //      totalCount = page.totalCount
 //    }
-    response.status = 200
-    [hobbyCategories : hobbyCategories,
-     selectedCategory: selectedCategory]
+    return [hobbyCategories : hobbyCategories,
+            selectedCategory: selectedCategory]
 //     hobbies         : hobbies,
 //     totalCount      : totalCount]
   }
@@ -440,7 +441,7 @@ class DBoardController {
         ], formats: ['json'])
       } else {
         response.status = 400
-        respond([success: false, message: resolveErrors(contactDetails.errors)], formats: ['json'])
+        respond([success: false, message: resolveErrors(newContactDetails.errors)], formats: ['json'])
       }
     } catch (Exception e) {
       log.error("Error saving contact details", e)
@@ -2008,24 +2009,44 @@ class DBoardController {
   def saveTicketForAdd() {
     try {
       Person person = request.getAttribute('currentPerson')
+      if (!person) {
+        response.status = 401
+        respond([success: false, message: "Session expired. Please sign in again."], status: 401, formats: ['json'])
+        return
+      }
 
       def body = request.JSON
-      TicketType ticketType = TicketType.findById(body?.id?.toLong())
+
+      // The page sends the ticket type in the URL (?id=3); body.id is only a fallback
+      String rawId = params.id ?: body?.id?.toString()
+      Long ticketTypeId = rawId?.isLong() ? rawId.toLong() : null
+      TicketType ticketType = ticketTypeId ? TicketType.get(ticketTypeId) : null
+
+      if (!ticketType) {
+        response.status = 400
+        respond([success: false, message: "Please choose a valid ticket type."], status: 400, formats: ['json'])
+        return
+      }
+
       Ticket ticket = new Ticket(ticketId: "Tkt${new Date().getTime()}", subject: body?.subject, message: body?.message, ticketType: ticketType)
       ticket.createdBy = person
       ticket.createdAt = LocalDateTime.now()
 
       if (ticket.validate() && ticket.save(flush: true)) {
-        respond([success: true, message: "Ticket '${ticket?.subject}' created successfully!", redirectUrl: createLink(controller: 'DBoard', action: 'index', params: [slot: "${request.getAttribute('currentSlot')}"])], formats: ['json'])
+        response.status = 200
+        respond([success    : true,
+                 message    : "Ticket '${ticket?.subject}' created successfully!",
+                 redirectUrl: createLink(controller: 'DBoard', action: 'index', params: [slot: "${request.getAttribute('currentSlot')}"])],
+          status: 200, formats: ['json'])
       } else {
         response.status = 400
-        respond([success: false, message: resolveErrors(ticket.errors)], formats: ['json'])
+        respond([success: false, message: resolveErrors(ticket.errors)], status: 400, formats: ['json'])
       }
 
     } catch (Exception e) {
       log.error("Error saving ticket for add", e)
       response.status = 500
-      respond([success: false, message: "Error creating ticket: ${e.message}"], formats: ['json'])
+      respond([success: false, message: "Error creating ticket: ${e.message}"], status: 500, formats: ['json'])
     }
   }
 

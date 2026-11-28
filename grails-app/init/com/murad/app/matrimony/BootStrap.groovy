@@ -6,6 +6,7 @@ class BootStrap {
   def religionService
   def countryCodeService
   def hobbySeedService
+  def ticketTypeSeedService
 
   def init = { servletContext ->
     // Fail fast: if a data file is missing/invalid, the app refuses to start
@@ -13,7 +14,8 @@ class BootStrap {
     religionService.loadReligionsWithCaste()
     countryCodeService.loadCountryCodes()
     countryCodeService.loadWorldCurrencies()
-    hobbySeedService.seed()
+//    hobbySeedService.seed()
+    ticketTypeSeedService.seed()
   }
 
 

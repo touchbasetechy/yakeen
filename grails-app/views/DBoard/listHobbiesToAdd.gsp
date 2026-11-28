@@ -23,10 +23,19 @@
     multiple="false" required="true" disabled="false"/>
 </g:set>
 
+<g:set var="emptyTableBody">
+  <tr>
+    <td>No hobbies found.</td>
+    <td>Click <a
+      href="${createLink(controller: 'DBoard', action: 'listTicketTypeForAdd', params: [slot: "${request.getAttribute('currentSlot')}"])}"
+      class="gt-nav-btn" role="button"><i class="fas fa-add"></i></a> to raise a ticket</td>
+  </tr>
+</g:set>
 <div class="page-wrap">
   <%-- fields map 1:1 to cols: Hobby -> name, Description -> description (Status is the badge) --%>
   <glass:listTable id="hobbyTable"
                    headerHtml="${tableHeader}"
+                   emptyTableBody="${emptyTableBody}"
                    cols="Hobby, Description, Status"
                    caption="Available Hobbies"
                    searchable="true"
@@ -47,7 +56,6 @@
                    badgeVariant="violet"
                    loadingText="Loading more hobbies…">
   </glass:listTable>
-
 </div><!-- /.page-wrap -->
 
 <script type="text/javascript">

@@ -10,6 +10,17 @@ import org.springframework.http.HttpStatus
  * Namespace : glass
  *
  * CHANGES in this version
+ *   - NEW attr isRowClickAjax (default TRUE):
+ *         true  -> a row click makes the AJAX fetch call (JSON in / JSON out, status icons + alerts,
+ *                  row removal) against rowController / rowAction.
+ *         false -> a row click REDIRECTS the browser to rowController / rowAction
+ *                  (slot-aware link, the row id is appended as ?id=… / &id=…).
+ *     The old attr rowAjax is still honoured as a fallback when isRowClickAjax is not given.
+ *   - Brighter, crisper theme: higher-contrast text, stronger borders / glow, more saturated
+ *     accents, bolder header text, brighter badges, buttons and status icons.
+ *   - NEW attr emptyTableBody: raw HTML shown INSTEAD of the default "no records" block whenever
+ *     the table has zero rows (data null/empty/invalid, no body rows, last row removed, header
+ *     reload returned zero items or an invalid response).
  *   - NEW: when the table runs out of rows (after a successful row click removed the last one
  *     and no further rows can be loaded) and the headerHtml contains a glass:select, the
  *     currently selected option is removed from that select, the next option is selected and a
@@ -20,9 +31,7 @@ import org.springframework.http.HttpStatus
  *                          (detail: {value, label})
  *   - NEW attrs headerHtml / headerAlign: free-form HTML rendered in its own row directly
  *     BENEATH the caption/search toolbar (same idea as glass:modernGlassCard's headerHtml).
- *   - Row click is now an AJAX call (fetch, JSON request body, JSON response) instead of a
- *     page navigation. Set rowAjax="false" to get the old navigation behaviour.
- *   - The HTTP status of the response drives the feedback in the clicked row AND a glass alert:
+ *   - The HTTP status of the AJAX response drives the feedback in the clicked row AND a glass alert:
  *         HttpStatus.OK                    -> animated tick       + success alert, then the row is
  *                                             removed from the table (rowRemove="false" keeps it)
  *         HttpStatus.NOT_FOUND             -> animated error (X)  + error alert
@@ -38,7 +47,7 @@ import org.springframework.http.HttpStatus
  *   - The server answers with JSON; the alert text is taken from  message | error | errors[].
  *   - Alerts come from GlassAlertTagLib (window.glassAlert). This tag emits the alert runtime
  *     once per request via <glass:alertRuntime/>.
- *   - NEW attrs: rowAjax, rowMethod, rowBody, rowRemove, removeDelay.
+ *   - Attrs: isRowClickAjax, rowMethod, rowBody, rowRemove, removeDelay.
  *
  * ── Tags ─────────────────────────────────────────────────────────────────────
  *
@@ -48,6 +57,13 @@ import org.springframework.http.HttpStatus
  *  <glass:table
  *      cols             = "Col1, Col2, …"      REQUIRED — comma-separated headers
  *      [id] [caption] [captionStyle] [searchable] [rowCount] [emptyText]
+ *
+ *      [emptyTableBody]                         Raw HTML shown INSTEAD of the default "no records" block
+ *                                               when the table has zero rows (no data, invalid data,
+ *                                               empty reload response, last row removed). Compose it with
+ *                                               <g:set> and pass the variable, like headerHtml.
+ *                                               Emitted UNESCAPED - never put raw user input in it.
+ *                                               A search that merely hides rows still shows emptyText.
  *
  *      ── Header row (beneath the caption / search toolbar) ─────────────────
  *      [headerHtml]                             Raw HTML (toggles, filter buttons, chips, ...).
@@ -96,18 +112,19 @@ import org.springframework.http.HttpStatus
  *      ── First-load data ───────────────────────────────────────────────────
  *      [data] [fields] [idField="id"] [badgeText] [badgeVariant] [badgeDot]
  *
- *      ── Row-click (AJAX) ──────────────────────────────────────────────────
+ *      ── Row click ─────────────────────────────────────────────────────────
  *      [rowController] [rowAction]              slot-aware endpoint
+ *      [isRowClickAjax  = "true|false"]         true (DEFAULT) -> AJAX fetch to rowController/rowAction
+ *                                               false          -> redirect to rowController/rowAction?id=…
  *      [rowParams]                              static params -> query string
- *      [rowMethod       = "POST"]               POST | PUT | PATCH | DELETE | GET
+ *      [rowMethod       = "POST"]               AJAX only: POST | PUT | PATCH | DELETE | GET
  *                                               (GET sends ?id=…, others send a JSON body)
- *      [rowBody]                                Map of extra static JSON body fields
+ *      [rowBody]                                AJAX only: Map of extra static JSON body fields
  *      [rowIdAttr       = "data-row-id"]        attribute on <tr>; its value is sent as "id"
  *      [rowTickCol]                             0-based column replaced by the status icon
  *                                               (default: last column = -1)
- *      [rowAjax         = "true|false"]         false -> legacy navigation to ...?id=…
- *      [rowRemove       = "true|false"]         remove the row after HTTP 200 (default true)
- *      [removeDelay     = "950"]                ms the tick stays visible before removal
+ *      [rowRemove       = "true|false"]         AJAX only: remove the row after HTTP 200 (default true)
+ *      [removeDelay     = "950"]                AJAX only: ms the tick stays visible before removal
  *
  *      ── Toolbar nav buttons ───────────────────────────────────────────────
  *      [homeController] [homeAction] [homeParams] [homeIcon] [homeTooltip]
@@ -124,7 +141,7 @@ import org.springframework.http.HttpStatus
  * ── Slot-aware URLs ──────────────────────────────────────────────────────────
  *   currentSlot request attribute present ->  /u/$slot/$controller/$action?queryparams
  *   currentSlot absent                    ->  /$controller/$action?queryparams
- *   (context path preserved). Used for home, back, action buttons, the row AJAX endpoint
+ *   (context path preserved). Used for home, back, action buttons, the row endpoint
  *   and (ListTableTagLib) the load-more endpoint.
  *
  * ── Background expected on the layout body ───────────────────────────────────
@@ -280,54 +297,63 @@ class GlassTableTagLib {
     return sb.toString()
   }
 
+  /**
+   * Row-click mode. isRowClickAjax wins; the legacy rowAjax attr is used when it is absent;
+   * the default is TRUE (AJAX).
+   */
+  protected static boolean resolveRowClickAjax(Map attrs) {
+    def raw = attrs.isRowClickAjax != null ? attrs.isRowClickAjax : attrs.rowAjax
+    return raw?.toString()?.trim()?.toLowerCase() != 'false'
+  }
+
   // ── Styles ───────────────────────────────────────────────────────────────
 
   def tableStyles = { attrs ->
     out << '''<style>
-  /* ── Glass Table — design tokens ─────────────────────────── */
+  /* ── Glass Table — design tokens (bright + crisp) ────────── */
   :root {
-    --gt-background:        rgba(58,111,255,0.07);
-    --gt-border:    rgba(167,139,250,0.18);
-    --gt-shine:     rgba(103,232,249,0.28);
-    --gt-head-background:   rgba(168,85,247,0.10);
-    --gt-row-hover: rgba(96,165,250,0.11);
-    --gt-stripe:    rgba(167,139,250,0.04);
+    --gt-background:        rgba(58,111,255,0.12);
+    --gt-border:    rgba(167,139,250,0.40);
+    --gt-shine:     rgba(103,232,249,0.55);
+    --gt-head-background:   rgba(168,85,247,0.22);
+    --gt-row-hover: rgba(96,165,250,0.20);
+    --gt-stripe:    rgba(167,139,250,0.08);
     --gt-blur:      24px;
     --gt-radius:    20px;
-    --gt-text:      rgba(232,238,255,0.92);
-    --gt-muted:     rgba(160,180,255,0.45);
-    --gt-head-text: rgba(160,180,255,0.65);
-    --gt-violet:    #a78bfa;
-    --gt-blue:      #60a5fa;
-    --gt-pink:      #f472b6;
-    --gt-cyan:      #22d3ee;
-    --gt-emerald:   #34d399;
-    --gt-amber:     #fbbf24;
+    --gt-text:      #f4f7ff;
+    --gt-muted:     rgba(196,210,255,0.78);
+    --gt-head-text: rgba(210,220,255,0.96);
+    --gt-violet:    #b79bff;
+    --gt-blue:      #7cb8ff;
+    --gt-pink:      #ff85c8;
+    --gt-cyan:      #2fe3ff;
+    --gt-emerald:   #3fe6a8;
+    --gt-amber:     #ffd23f;
   }
   .gt-wrapper {
     position: relative;
     border-radius: var(--gt-radius);
     background: var(--gt-background);
-    backdrop-filter: blur(var(--gt-blur)) saturate(180%);
-    -webkit-backdrop-filter: blur(var(--gt-blur)) saturate(180%);
+    backdrop-filter: blur(var(--gt-blur)) saturate(200%) brightness(1.08);
+    -webkit-backdrop-filter: blur(var(--gt-blur)) saturate(200%) brightness(1.08);
     border: 1px solid var(--gt-border) !important;
     box-shadow:
-      0 0 0 .5px rgba(167,139,250,.08) inset,
+      0 0 0 .5px rgba(167,139,250,.22) inset,
       0 1px 0 var(--gt-shine) inset,
       0 28px 80px rgba(0,0,0,.45),
-      0 4px 20px  rgba(58,111,255,.14),
-      0 0  60px   rgba(168,85,247,.10);
+      0 4px 24px  rgba(58,111,255,.28),
+      0 0  70px   rgba(168,85,247,.22);
     overflow: hidden;
     --bs-table-border-color: transparent;
   }
   .gt-wrapper::before {
     content: '';
-    position: absolute; top: 0; left: 8%; right: 8%; height: 1px;
+    position: absolute; top: 0; left: 6%; right: 6%; height: 2px;
     background: linear-gradient(90deg,
       transparent,
-      rgba(165,180,252,.9) 30%,
-      rgba(103,232,249,1)  50%,
-      rgba(244,114,182,.8) 70%,
+      rgba(180,195,255,1) 30%,
+      rgba(103,240,255,1)  50%,
+      rgba(255,130,200,1) 70%,
       transparent);
     pointer-events: none; z-index: 1;
   }
@@ -335,7 +361,7 @@ class GlassTableTagLib {
     content: '';
     position: absolute; inset: 0; border-radius: var(--gt-radius);
     background: radial-gradient(ellipse 90% 50% at 50% 0%,
-      rgba(168,85,247,.12), transparent 65%);
+      rgba(168,85,247,.20), transparent 65%);
     pointer-events: none;
   }
   .gt-wrapper .gt-toolbar {
@@ -355,19 +381,20 @@ class GlassTableTagLib {
     padding: 14px 24px 0;
     display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
     justify-content: flex-start;
+    color: var(--gt-text);
   }
   .gt-wrapper .gt-header-row.gt-header-center  { justify-content: center; }
   .gt-wrapper .gt-header-row.gt-header-end     { justify-content: flex-end; }
   .gt-wrapper .gt-header-row.gt-header-between { justify-content: space-between; }
   .gt-wrapper .gt-header-chip {
     display: inline-flex; align-items: center; padding: 3px 11px; border-radius: 999px;
-    font-size: 11px; color: var(--gt-text);
-    background: rgba(167,139,250,.10); border: 1px solid rgba(167,139,250,.28);
+    font-size: 11px; font-weight: 500; color: var(--gt-text);
+    background: rgba(167,139,250,.20); border: 1px solid rgba(190,170,255,.55);
   }
   .gt-wrapper .gt-header-row [data-gt-param].gt-active {
     border-color: var(--gt-violet) !important; color: var(--gt-violet) !important;
   }
-  .gt-wrapper .gt-scroll.gt-loading { opacity: .55; pointer-events: none; transition: opacity .2s; }
+  .gt-wrapper .gt-scroll.gt-loading { opacity: .6; pointer-events: none; transition: opacity .2s; }
   @media (max-width: 575.98px) {
     .gt-wrapper .gt-toolbar,
     .gt-wrapper .gt-header-row { padding-left: 14px; padding-right: 14px; }
@@ -379,21 +406,21 @@ class GlassTableTagLib {
      they can never differ. */
   .gt-nav-btn,
   .gt-wrapper .gt-action-btn {
-    --gt-accent: 196,181,253;
+    --gt-accent: 205,190,255;
     --gt-edge: rgb(var(--gt-accent));
     display: inline-flex; align-items: center; justify-content: center;
     width: 30px; height: 30px; border-radius: 8px; flex-shrink: 0;
-    background: rgba(58,111,255,.09);
-    border: 1px solid rgba(167,139,250,.22) !important;
-    color: rgba(160,180,255,.70) !important;
+    background: rgba(58,111,255,.18);
+    border: 1px solid rgba(190,170,255,.50) !important;
+    color: rgba(215,225,255,.95) !important;
     font-size: 11px; cursor: pointer;
     text-decoration: none !important;
     outline: none;
     transition: background .2s, border-color .2s, color .2s,
                 transform .12s, box-shadow .2s;
-    box-shadow: 0 1px 4px rgba(0,0,0,.25);
+    box-shadow: 0 1px 6px rgba(0,0,0,.30);
   }
-  .gt-wrapper .gt-action-btn.gt-action-danger  { --gt-accent: 255,122,192; }
+  .gt-wrapper .gt-action-btn.gt-action-danger  { --gt-accent: 255,130,198; }
   .gt-wrapper .gt-action-btn.gt-action-success { --gt-accent: 77,255,166; }
   .gt-wrapper .gt-action-btn.gt-action-info    { --gt-accent: 56,232,255; }
 
@@ -409,12 +436,12 @@ class GlassTableTagLib {
   .gt-wrapper .gt-action-btn:hover,
   .gt-wrapper .gt-action-btn:focus,
   .gt-wrapper .gt-action-btn:focus-visible {
-    background: rgba(var(--gt-accent), .18);
+    background: rgba(var(--gt-accent), .26);
     border-color: var(--gt-edge) !important;
     color: var(--gt-edge) !important;
     transform: translateY(-1px);
-    box-shadow: 0 4px 16px rgba(var(--gt-accent), .38),
-                0 0 0 1px rgba(var(--gt-accent), .20) inset;
+    box-shadow: 0 4px 18px rgba(var(--gt-accent), .55),
+                0 0 0 1px rgba(var(--gt-accent), .32) inset;
   }
   .gt-nav-btn:hover i,
   .gt-nav-btn:focus i,
@@ -423,8 +450,8 @@ class GlassTableTagLib {
   .gt-wrapper .gt-action-btn:focus i,
   .gt-wrapper .gt-action-btn:focus-visible i {
     color: var(--gt-edge) !important;
-    filter: drop-shadow(0 0 4px rgba(var(--gt-accent), .95))
-            drop-shadow(0 0 9px rgba(var(--gt-accent), .55));
+    filter: drop-shadow(0 0 4px rgba(var(--gt-accent), 1))
+            drop-shadow(0 0 9px rgba(var(--gt-accent), .7));
   }
 
   .gt-nav-btn:focus-visible,
@@ -435,23 +462,23 @@ class GlassTableTagLib {
 
   .gt-nav-btn:active,
   .gt-wrapper .gt-action-btn:active {
-    background: rgba(var(--gt-accent), .34);
+    background: rgba(var(--gt-accent), .42);
     border-color: var(--gt-edge) !important;
     color: var(--gt-edge) !important;
     transform: translateY(0) scale(.92);
-    box-shadow: 0 0 18px rgba(var(--gt-accent), .65),
-                0 0 0 1px rgba(var(--gt-accent), .45) inset;
+    box-shadow: 0 0 20px rgba(var(--gt-accent), .8),
+                0 0 0 1px rgba(var(--gt-accent), .55) inset;
   }
   .gt-nav-btn:active i,
   .gt-wrapper .gt-action-btn:active i {
     color: var(--gt-edge) !important;
     filter: drop-shadow(0 0 5px rgba(var(--gt-accent), 1))
-            drop-shadow(0 0 12px rgba(var(--gt-accent), .85));
+            drop-shadow(0 0 12px rgba(var(--gt-accent), .9));
   }
 
   .gt-wrapper .gt-table tbody td a.gt-action-btn,
   .gt-wrapper .gt-table tbody td a.gt-action-btn:visited {
-    color: rgba(160,180,255,.70) !important;
+    color: rgba(215,225,255,.95) !important;
   }
   .gt-wrapper .gt-table tbody td a.gt-action-btn:hover,
   .gt-wrapper .gt-table tbody td a.gt-action-btn:focus,
@@ -469,8 +496,8 @@ class GlassTableTagLib {
 
   .gt-wrapper .gt-caption {
     font-family: 'DM Mono', monospace;
-    font-size: 10px; letter-spacing: .22em; text-transform: uppercase;
-    color: var(--gt-muted);
+    font-size: 10.5px; font-weight: 600; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--gt-head-text);
     display: flex; align-items: center;
   }
   .gt-wrapper .gt-search-wrap { position: relative; min-width: 230px; }
@@ -482,36 +509,36 @@ class GlassTableTagLib {
   .gt-wrapper .gt-search-input {
     width: 100%;
     padding: 9px 14px 9px 34px !important;
-    background: rgba(58,111,255,.08) !important;
-    border: 1px solid rgba(167,139,250,.18) !important;
-    border-bottom: 1px solid rgba(167,139,250,.18) !important;
+    background: rgba(58,111,255,.16) !important;
+    border: 1px solid rgba(190,170,255,.42) !important;
+    border-bottom: 1px solid rgba(190,170,255,.42) !important;
     border-radius: 10px !important;
     color: var(--gt-text) !important;
-    font-family: 'DM Sans', sans-serif; font-size: 12.5px;
+    font-family: 'DM Sans', sans-serif; font-size: 12.5px; font-weight: 500;
     outline: none !important;
     box-shadow: none !important;
     transition: border-color .25s, box-shadow .25s, background .25s;
   }
   .gt-wrapper .gt-search-input::placeholder { color: var(--gt-muted); }
   .gt-wrapper .gt-search-input:focus {
-    background: rgba(96,165,250,.12) !important;
-    border-color: rgba(167,139,250,.60) !important;
-    border-bottom-color: rgba(167,139,250,.60) !important;
-    box-shadow: 0 0 0 3px rgba(167,139,250,.14) !important;
+    background: rgba(96,165,250,.22) !important;
+    border-color: rgba(200,180,255,.95) !important;
+    border-bottom-color: rgba(200,180,255,.95) !important;
+    box-shadow: 0 0 0 3px rgba(167,139,250,.30) !important;
   }
   .gt-wrapper .gt-scroll {
     overflow-x: auto; padding: 14px 2px 2px;
     scrollbar-width: thin;
-    scrollbar-color: rgba(167,139,250,.18) transparent;
+    scrollbar-color: rgba(190,170,255,.40) transparent;
   }
   .gt-wrapper .gt-scroll::-webkit-scrollbar { height: 5px; }
   .gt-wrapper .gt-scroll::-webkit-scrollbar-track { background: transparent; }
   .gt-wrapper .gt-scroll::-webkit-scrollbar-thumb {
-    background: rgba(167,139,250,.18); border-radius: 99px;
+    background: rgba(190,170,255,.40); border-radius: 99px;
   }
   .gt-wrapper .gt-table {
     width: 100%; border-collapse: separate; border-spacing: 0;
-    font-size: 13px; color: var(--gt-text);
+    font-size: 13.5px; font-weight: 500; color: var(--gt-text);
     --bs-table-background: transparent;
     --bs-table-striped-background: transparent;
     --bs-table-hover-background: transparent;
@@ -521,6 +548,7 @@ class GlassTableTagLib {
     margin-bottom: 0;
     border: none !important;
     border-color: transparent !important;
+    -webkit-font-smoothing: antialiased;
   }
   .gt-wrapper .gt-table th,
   .gt-wrapper .gt-table td { border-color: transparent !important; }
@@ -529,21 +557,21 @@ class GlassTableTagLib {
   .gt-wrapper .gt-table thead,
   .gt-wrapper .gt-table thead tr,
   .gt-wrapper .gt-table thead tr th {
-    background: rgba(168,85,247,0.10) !important;
-    background-color: rgba(168,85,247,0.10) !important;
-    color: rgba(160,180,255,0.65) !important;
-    --bs-table-background: rgba(168,85,247,0.10);
-    --bs-table-accent-background: rgba(168,85,247,0.10);
-    --bs-table-hover-background: rgba(168,85,247,0.10);
-    --bs-table-color: rgba(160,180,255,0.65);
+    background: rgba(168,85,247,0.22) !important;
+    background-color: rgba(168,85,247,0.22) !important;
+    color: rgba(210,220,255,0.96) !important;
+    --bs-table-background: rgba(168,85,247,0.22);
+    --bs-table-accent-background: rgba(168,85,247,0.22);
+    --bs-table-hover-background: rgba(168,85,247,0.22);
+    --bs-table-color: rgba(210,220,255,0.96);
     --bs-table-border-color: transparent;
   }
   .gt-wrapper .gt-table thead tr th {
     padding: 12px 18px;
-    font-size: 10px; font-weight: 500;
+    font-size: 10.5px; font-weight: 700;
     letter-spacing: .14em; text-transform: uppercase;
     white-space: nowrap;
-    border-bottom: 1px solid rgba(167,139,250,.14) !important;
+    border-bottom: 1px solid rgba(190,170,255,.38) !important;
     border-top: none !important; border-left: none !important; border-right: none !important;
     cursor: pointer; user-select: none;
     transition: background-color .2s, color .2s;
@@ -554,7 +582,7 @@ class GlassTableTagLib {
   .gt-wrapper .gt-th-inner { display: inline-flex; align-items: center; gap: 6px; }
   .gt-wrapper .gt-sort-icon {
     display: inline-flex; flex-direction: column; gap: 2.5px;
-    opacity: .3; transition: opacity .2s;
+    opacity: .55; transition: opacity .2s;
   }
   .gt-wrapper .gt-sort-icon span {
     display: block; width: 5px; height: 1.5px;
@@ -576,30 +604,30 @@ class GlassTableTagLib {
   }
   .gt-wrapper .gt-table tbody tr:hover td {
     background-color: var(--gt-row-hover) !important;
-    color: var(--gt-text) !important;
+    color: #ffffff !important;
   }
   .gt-wrapper .gt-table tbody tr.gt-hidden { display: none; }
   .gt-wrapper .gt-table tbody tr.gt-row-clickable { cursor: pointer; }
   .gt-wrapper .gt-table tbody tr.gt-row-clickable:hover td {
-    background-color: rgba(96,165,250,0.13) !important;
+    background-color: rgba(96,165,250,0.24) !important;
   }
   .gt-wrapper .gt-table tbody tr.gt-row-selected td {
-    background-color: rgba(167,139,250,0.15) !important;
+    background-color: rgba(167,139,250,0.26) !important;
   }
   .gt-wrapper .gt-table tbody tr.gt-row-selected:hover td {
-    background-color: rgba(167,139,250,0.20) !important;
+    background-color: rgba(167,139,250,0.34) !important;
   }
 
   /* ── Row feedback states (AJAX row click) ────────────────── */
   .gt-wrapper .gt-table tbody tr.gt-row-error td,
   .gt-wrapper .gt-table tbody tr.gt-row-error:hover td {
-    background-color: rgba(255,122,192,0.14) !important;
+    background-color: rgba(255,122,192,0.24) !important;
   }
   .gt-wrapper .gt-table tbody tr.gt-row-warning td,
   .gt-wrapper .gt-table tbody tr.gt-row-warning:hover td {
-    background-color: rgba(251,191,36,0.14) !important;
+    background-color: rgba(255,210,63,0.22) !important;
   }
-  .gt-wrapper .gt-table tbody tr.gt-row-busy { cursor: progress; opacity: .7; }
+  .gt-wrapper .gt-table tbody tr.gt-row-busy { cursor: progress; opacity: .75; }
   .gt-wrapper .gt-table tbody tr.gt-row-removing {
     animation: gtRowOut .4s ease forwards !important;
     pointer-events: none;
@@ -628,8 +656,9 @@ class GlassTableTagLib {
   @keyframes gtTickCircle { to { stroke-dashoffset: 0; } }
   @keyframes gtTickCheck  { to { stroke-dashoffset: 0; } }
 
-  .gt-tick-svg.gt-icon-error   { filter: drop-shadow(0 0 4px rgba(255,122,192,.85)); }
-  .gt-tick-svg.gt-icon-warning { filter: drop-shadow(0 0 4px rgba(251,191,36,.85)); }
+  .gt-tick-svg.gt-icon-success { filter: drop-shadow(0 0 4px rgba(77,255,166,.9)); }
+  .gt-tick-svg.gt-icon-error   { filter: drop-shadow(0 0 5px rgba(255,122,192,.95)); }
+  .gt-tick-svg.gt-icon-warning { filter: drop-shadow(0 0 5px rgba(255,210,63,.95)); }
 
   .gt-tick-svg .gt-err-circle {
     stroke-dasharray: 188.5;
@@ -666,10 +695,11 @@ class GlassTableTagLib {
 
   .gt-wrapper .gt-table tbody td {
     padding: 13px 18px;
-    border-bottom: 1px solid rgba(167,139,250,.08);
+    border-bottom: 1px solid rgba(190,170,255,.18);
     border-top: none !important; border-left: none !important; border-right: none !important;
     vertical-align: middle; white-space: nowrap;
     color: var(--gt-text); background: transparent;
+    font-weight: 500;
   }
   .gt-wrapper .gt-table tbody td:first-child { padding-left: 28px; }
   .gt-wrapper .gt-table tbody td:last-child  { padding-right: 28px; }
@@ -679,45 +709,45 @@ class GlassTableTagLib {
   .gt-wrapper .gt-table tbody td a:visited { color: inherit; text-decoration: none; }
   .gt-wrapper .gt-empty {
     padding: 56px 24px; text-align: center;
-    color: var(--gt-muted); font-size: 12.5px; letter-spacing: .05em; display: none;
+    color: var(--gt-muted); font-size: 13px; font-weight: 500; letter-spacing: .05em; display: none;
   }
-  .gt-wrapper .gt-empty i {
+  .gt-wrapper .gt-empty .gt-empty-default i {
     font-size: 26px; display: block;
-    opacity: .3; color: var(--gt-violet);
+    opacity: .6; color: var(--gt-violet);
     padding: 0; margin: 0 0 12px 0;
   }
   .gt-wrapper .gt-footer {
     position: relative; z-index: 2;
     padding: 12px 28px;
-    border-top: 1px solid rgba(167,139,250,.12);
+    border-top: 1px solid rgba(190,170,255,.28);
     display: flex; align-items: center; justify-content: flex-end;
-    font-size: 11px; font-family: 'DM Mono', monospace;
+    font-size: 11px; font-weight: 500; font-family: 'DM Mono', monospace;
     color: var(--gt-muted); letter-spacing: .05em;
-    background: rgba(58,111,255,.04);
+    background: rgba(58,111,255,.10);
   }
   .gt-badge {
     display: inline-flex; align-items: center; gap: 5px;
     padding: 3px 11px; border-radius: 999px;
-    font-size: 10.5px; font-weight: 500;
+    font-size: 10.5px; font-weight: 700;
     letter-spacing: .07em; text-transform: uppercase;
     border: 1px solid transparent; margin: 0 !important;
   }
   .gt-badge-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
-  .gt-badge-default { background:rgba(96,165,250,.08);  border-color:rgba(96,165,250,.22);  color:rgba(180,200,255,.75); }
-  .gt-badge-default .gt-badge-dot { background:rgba(160,180,255,.5); }
-  .gt-badge-success { background:rgba(52,211,153,.10);  border-color:rgba(52,211,153,.28);  color:#34d399; }
-  .gt-badge-success .gt-badge-dot { background:#34d399; box-shadow:0 0 7px rgba(52,211,153,.7); animation:gtDotPulse 2s ease-in-out infinite; }
-  .gt-badge-danger  { background:rgba(244,114,182,.10); border-color:rgba(244,114,182,.28); color:#f472b6; }
-  .gt-badge-danger  .gt-badge-dot { background:#f472b6; box-shadow:0 0 6px rgba(244,114,182,.6); }
-  .gt-badge-warning { background:rgba(251,191,36,.10);  border-color:rgba(251,191,36,.28);  color:#fbbf24; }
-  .gt-badge-warning .gt-badge-dot { background:#fbbf24; box-shadow:0 0 6px rgba(251,191,36,.6); }
-  .gt-badge-info    { background:rgba(34,211,238,.10);  border-color:rgba(34,211,238,.28);  color:#22d3ee; }
-  .gt-badge-info    .gt-badge-dot { background:#22d3ee; box-shadow:0 0 6px rgba(34,211,238,.6); }
-  .gt-badge-violet  { background:rgba(167,139,250,.10); border-color:rgba(167,139,250,.28); color:#a78bfa; }
-  .gt-badge-violet  .gt-badge-dot { background:#a78bfa; box-shadow:0 0 6px rgba(167,139,250,.6); }
-  .gt-badge-blue    { background:rgba(96,165,250,.10);  border-color:rgba(96,165,250,.28);  color:#60a5fa; }
-  .gt-badge-blue    .gt-badge-dot { background:#60a5fa; box-shadow:0 0 6px rgba(96,165,250,.6); }
-  @keyframes gtDotPulse { 0%,100%{opacity:.5;transform:scale(1)} 50%{opacity:1;transform:scale(1.5)} }
+  .gt-badge-default { background:rgba(96,165,250,.20);  border-color:rgba(147,197,253,.60);  color:#dbe8ff; }
+  .gt-badge-default .gt-badge-dot { background:#b6ccff; }
+  .gt-badge-success { background:rgba(52,211,153,.22);  border-color:rgba(74,240,176,.65);  color:#5df0b8; }
+  .gt-badge-success .gt-badge-dot { background:#4af0b0; box-shadow:0 0 8px rgba(74,240,176,.9); animation:gtDotPulse 2s ease-in-out infinite; }
+  .gt-badge-danger  { background:rgba(244,114,182,.22); border-color:rgba(255,140,200,.65); color:#ff9bd0; }
+  .gt-badge-danger  .gt-badge-dot { background:#ff85c8; box-shadow:0 0 8px rgba(255,133,200,.85); }
+  .gt-badge-warning { background:rgba(251,191,36,.22);  border-color:rgba(255,214,80,.65);  color:#ffd84d; }
+  .gt-badge-warning .gt-badge-dot { background:#ffd23f; box-shadow:0 0 8px rgba(255,210,63,.85); }
+  .gt-badge-info    { background:rgba(34,211,238,.22);  border-color:rgba(70,230,255,.65);  color:#5eeaff; }
+  .gt-badge-info    .gt-badge-dot { background:#2fe3ff; box-shadow:0 0 8px rgba(47,227,255,.85); }
+  .gt-badge-violet  { background:rgba(167,139,250,.26); border-color:rgba(200,180,255,.70); color:#cdb8ff; }
+  .gt-badge-violet  .gt-badge-dot { background:#b79bff; box-shadow:0 0 8px rgba(183,155,255,.85); }
+  .gt-badge-blue    { background:rgba(96,165,250,.24);  border-color:rgba(140,195,255,.70); color:#9ccaff; }
+  .gt-badge-blue    .gt-badge-dot { background:#7cb8ff; box-shadow:0 0 8px rgba(124,184,255,.85); }
+  @keyframes gtDotPulse { 0%,100%{opacity:.6;transform:scale(1)} 50%{opacity:1;transform:scale(1.5)} }
   .gt-wrapper .gt-actions { display: inline-flex; align-items: center; gap: 6px; }
   @keyframes gtRowIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
   </style>'''
@@ -738,6 +768,9 @@ class GlassTableTagLib {
     def searchable = attrs.searchable?.toString() != 'false'
     def showCount = attrs.rowCount?.toString() != 'false'
     def emptyText = attrs.emptyText ?: 'No records found'
+    // Custom HTML shown instead of the default empty block when the table has zero rows
+    String emptyTableBody = attrs.emptyTableBody?.toString()?.trim() ?: ''
+    boolean hasEmptyBody = emptyTableBody as boolean
 
     // Free-form HTML row beneath the caption/search toolbar (same idea as modernGlassCard's headerHtml)
     String headerHtml = attrs.headerHtml?.toString()?.trim() ?: ''
@@ -792,7 +825,8 @@ class GlassTableTagLib {
     def rowIdAttr = (attrs.rowIdAttr ?: 'data-row-id').toString()
     def rowTickCol = attrs.rowTickCol != null ? attrs.rowTickCol.toString() : '-1'
     boolean hasRowNav = rowController && rowAction
-    boolean rowAjax = attrs.rowAjax?.toString() != 'false'
+    // isRowClickAjax (default true): true -> AJAX fetch, false -> redirect to rowController/rowAction
+    boolean isRowClickAjax = resolveRowClickAjax(attrs)
     boolean rowRemove = attrs.rowRemove?.toString() != 'false'
     String rowMethod = (attrs.rowMethod ?: 'POST').toString().toUpperCase()
     if (!(rowMethod in ROW_METHODS)) {
@@ -810,7 +844,7 @@ class GlassTableTagLib {
       }
       rowUrl = buildLink(linkMap)
     }
-    // legacy navigation target (rowAjax="false")
+    // redirect target used when isRowClickAjax is false
     String rowNavBase = rowUrl ? (rowUrl + (rowUrl.contains('?') ? '&' : '?') + 'id=') : ''
 
     def homeController = attrs.homeController
@@ -843,7 +877,7 @@ class GlassTableTagLib {
 
     // Alert runtime (window.glassAlert). Emitted once per request. If the tag cannot be
     // resolved here, put <glass:alertRuntime/> in your layout instead.
-    if (hasRowNav && rowAjax) {
+    if (hasRowNav && isRowClickAjax) {
       try {
         out << glass.alertRuntime()
       } catch (ignored) {
@@ -892,7 +926,12 @@ class GlassTableTagLib {
       out << '<th><span class="gt-th-inner">' + col.encodeAsHTML() + '<span class="gt-sort-icon"><span></span><span></span></span></span></th>'
     }
     out << '</tr></thead><tbody>' + renderDataRows(attrs) + (body ? body() : '') + '</tbody></table>'
-    out << '<div class="gt-empty" id="' + tableId + '-empty"><i class="fa-solid fa-magnifying-glass"></i>' + emptyText.encodeAsHTML() + '</div>'
+    out << '<div class="gt-empty" id="' + tableId + '-empty">'
+    out << '<div class="gt-empty-default" id="' + tableId + '-empty-default"><i class="fa-solid fa-magnifying-glass"></i>' + emptyText.encodeAsHTML() + '</div>'
+    if (hasEmptyBody) {
+      out << '<div class="gt-empty-custom" id="' + tableId + '-empty-body" style="display:none">' + emptyTableBody + '</div>'
+    }
+    out << '</div>'
     out << '</div>'
 
     if (showCount) {
@@ -905,22 +944,22 @@ class GlassTableTagLib {
     out << '#' + tableId + ' thead,'
     out << '#' + tableId + ' thead tr,'
     out << '#' + tableId + ' thead th {'
-    out << '  background: rgba(168,85,247,0.10) !important;'
-    out << '  background-color: rgba(168,85,247,0.10) !important;'
-    out << '  color: rgba(160,180,255,0.65) !important;'
-    out << '  --bs-table-background: rgba(168,85,247,0.10) !important;'
-    out << '  --bs-table-color: rgba(160,180,255,0.65) !important;'
-    out << '  --bs-table-accent-background: rgba(168,85,247,0.10) !important;'
-    out << '  --bs-table-hover-background: rgba(168,85,247,0.10) !important;'
-    out << '  --bs-table-striped-background: rgba(168,85,247,0.10) !important;'
+    out << '  background: rgba(168,85,247,0.22) !important;'
+    out << '  background-color: rgba(168,85,247,0.22) !important;'
+    out << '  color: rgba(210,220,255,0.96) !important;'
+    out << '  --bs-table-background: rgba(168,85,247,0.22) !important;'
+    out << '  --bs-table-color: rgba(210,220,255,0.96) !important;'
+    out << '  --bs-table-accent-background: rgba(168,85,247,0.22) !important;'
+    out << '  --bs-table-hover-background: rgba(168,85,247,0.22) !important;'
+    out << '  --bs-table-striped-background: rgba(168,85,247,0.22) !important;'
     out << '}'
     out << '#' + tableId + ' thead th:hover,'
     out << '#' + tableId + ' thead tr:hover th {'
-    out << '  background: rgba(96,165,250,0.18) !important;'
-    out << '  background-color: rgba(96,165,250,0.18) !important;'
-    out << '  color: rgba(220,228,255,0.95) !important;'
-    out << '  --bs-table-background: rgba(96,165,250,0.18) !important;'
-    out << '  --bs-table-color: rgba(220,228,255,0.95) !important;'
+    out << '  background: rgba(96,165,250,0.32) !important;'
+    out << '  background-color: rgba(96,165,250,0.32) !important;'
+    out << '  color: #ffffff !important;'
+    out << '  --bs-table-background: rgba(96,165,250,0.32) !important;'
+    out << '  --bs-table-color: #ffffff !important;'
     out << '}'
     out << '</style>'
 
@@ -931,6 +970,8 @@ class GlassTableTagLib {
     out << "  var empty = document.getElementById('" + tableId + "-empty');"
     out << "  var cnt   = document.getElementById('" + tableId + "-count');"
     out << "  var srch  = document.querySelector('[data-gt-search=\"" + tableId + "\"]');"
+    out << "  var emptyDefault = document.getElementById('" + tableId + "-empty-default');"
+    out << "  var emptyCustom  = document.getElementById('" + tableId + "-empty-body');"
     out << '  if (!tbl) return;'
 
     out << '''
@@ -940,7 +981,12 @@ class GlassTableTagLib {
       var visible = tbl.querySelectorAll('tbody tr:not(.gt-hidden)').length;
       var total   = tbl.querySelectorAll('tbody tr').length;
       if (cnt)   cnt.textContent = visible === 0 ? '0 rows' : visible + ' of ' + total + ' rows';
-      if (empty) empty.style.display = (visible === 0 && !tbl.gtLoading) ? 'block' : 'none';
+      if (empty) {
+        empty.style.display = (visible === 0 && !tbl.gtLoading) ? 'block' : 'none';
+        var noRows = total === 0;                       // truly empty, not just filtered out
+        if (emptyCustom)  emptyCustom.style.display  = noRows ? 'block' : 'none';
+        if (emptyDefault) emptyDefault.style.display = (noRows && emptyCustom) ? 'none' : 'block';
+      }
     }
 
     var sortState = { col: -1, asc: true };
@@ -988,7 +1034,7 @@ class GlassTableTagLib {
 
     // ── Animated status icons ────────────────────────────────────────────
     var SVG_NS = 'http://www.w3.org/2000/svg';
-    var ICON_COLOR = { success: '#34d399', error: '#ff7ac0', warning: '#fbbf24' };
+    var ICON_COLOR = { success: '#4dffa6', error: '#ff7ac0', warning: '#ffd23f' };
     var ICON_LABEL = { success: 'Success', error: 'Error', warning: 'Warning' };
     var ROW_STATE_CLASS = { success: 'gt-row-selected', error: 'gt-row-error', warning: 'gt-row-warning' };
 
@@ -1005,7 +1051,7 @@ class GlassTableTagLib {
         'class': 'gt-tick-svg gt-icon-' + kind,
         'aria-label': ICON_LABEL[kind]
       });
-      var stroke = { 'fill': 'none', 'stroke': color, 'stroke-width': '3', 'stroke-miterlimit': '10' };
+      var stroke = { 'fill': 'none', 'stroke': color, 'stroke-width': '3.5', 'stroke-miterlimit': '10' };
       function withStroke(extra) {
         var o = {};
         Object.keys(stroke).forEach(function (k) { o[k] = stroke[k]; });
@@ -1061,7 +1107,7 @@ class GlassTableTagLib {
     out << "  var ROW_ID_ATTR  = " + jsLiteral(rowIdAttr) + ";"
     out << '  var ROW_TICK_COL = ' + rowTickCol + ';'
     out << '  var HAS_ROW_NAV  = ' + (hasRowNav ? 'true' : 'false') + ';'
-    out << '  var ROW_AJAX     = ' + (rowAjax ? 'true' : 'false') + ';'
+    out << '  var IS_ROW_CLICK_AJAX = ' + (isRowClickAjax ? 'true' : 'false') + ';'
     out << '  var ROW_REMOVE   = ' + (rowRemove ? 'true' : 'false') + ';'
     out << '  var REMOVE_DELAY = ' + removeDelay + ';'
     out << '  var STATUS_KIND  = ' + jsLiteral(STATUS_KIND) + ';'
@@ -1163,6 +1209,16 @@ class GlassTableTagLib {
         .then(function (res) { handleResult(row, rowId, res.status, res.json); });
     }
 
+    // isRowClickAjax = false: redirect to rowController / rowAction (?id=<row id>)
+    function redirectRow(row, rowId) {
+      if (row._gtBusy) return;
+      row._gtBusy = true;
+      drawTick(row, ROW_TICK_COL);
+      setTimeout(function () {
+        window.location.href = ROW_NAV_BASE + encodeURIComponent(rowId);
+      }, 300);
+    }
+
     function bindRowClick(row) {
       if (!HAS_ROW_NAV || row._gtBound) return;
       row._gtBound = true;
@@ -1171,13 +1227,10 @@ class GlassTableTagLib {
         if (e.target.closest('.gt-action-btn, .gt-actions, a, button')) return;
         var rowId = row.getAttribute(ROW_ID_ATTR);
         if (!rowId) return;
-        if (ROW_AJAX) {
+        if (IS_ROW_CLICK_AJAX) {
           submitRow(row, rowId);
         } else {
-          drawTick(row, ROW_TICK_COL);
-          setTimeout(function () {
-            window.location.href = ROW_NAV_BASE + encodeURIComponent(rowId);
-          }, 300);
+          redirectRow(row, rowId);
         }
       });
     }
@@ -1395,6 +1448,7 @@ class GlassTableTagLib {
             var kind = STATUS_KIND[res.status] || 'error';
             notify(kind === 'success' ? 'error' : kind,
               res.status >= 200 && res.status < 300 ? 'Response is not a JSON array' : pickMessage(res.json, res.status));
+            if (emptyCustom) replaceData([], params);   // invalid response -> show the empty body
           }
         })
         .finally(function () {

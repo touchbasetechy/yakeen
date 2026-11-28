@@ -6,11 +6,17 @@ import grails.gsp.TagLib
  * ListTableTagLib  -  glass:listTable = glass:table + infinite scroll.
  *
  * Inherits everything from GlassTableTagLib by calling its renderTable(...) method
- * (toolbar, caption, search, header row, sort, AJAX row-click with status icons + alerts,
+ * (toolbar, caption, search, header row, sort, row click with status icons + alerts,
  * row removal, row count, empty state, slot-aware links and the `data` first-load rows).
  * Every attribute of glass:table works unchanged, including headerHtml / headerAlign
- * (free-form HTML row rendered beneath the caption/search toolbar), and headerData
- * (Map bound into header elements carrying data-gt-bind="key").
+ * (free-form HTML row rendered beneath the caption/search toolbar), headerData
+ * (Map bound into header elements carrying data-gt-bind="key") and emptyTableBody.
+ *
+ * Row click (inherited, forwarded untouched):
+ *   isRowClickAjax = "true" (DEFAULT)  AJAX fetch to rowController / rowAction, status icon + alert,
+ *                                      row removed on HTTP 200 (then the next rows are refilled)
+ *   isRowClickAjax = "false"           redirect to rowController / rowAction?id=<row id>
+ *                                      (no removal, so no refill is triggered either)
  *
  * Consumed here (not forwarded):
  *   moreController / moreAction / moreParams   endpoint returning a JSON array (slot-aware)
@@ -24,7 +30,7 @@ import grails.gsp.TagLib
  *                                              set is therefore requested at offset 0.
  *                                              keep: the offset is left alone (the removed row still
  *                                              exists server-side in the list being paged).
- *   loadingText, scrollThreshold, bright
+ *   loadingText, scrollThreshold, bright (default true: extra bright badges / tick)
  *
  * Refill: when the last row is removed (event gt:empty from glass:table) the next set of rows
  * (e.g. hobbies) is fetched with the same AJAX call used for infinite scroll and appended.
@@ -57,13 +63,13 @@ class ListTableTagLib extends GlassTableTagLib {
 
   /** [variant, background, border, text, dot] */
   private static final List<List<String>> BRIGHT_BADGES = [
-    ['default', 'rgba(147,197,253,.20)', 'rgba(191,219,254,.75)', '#e0eeff', '#bfdbfe'],
-    ['success', 'rgba(74,222,128,.22)', 'rgba(134,239,172,.85)', '#a7ffc8', '#4ade80'],
-    ['danger', 'rgba(255,105,180,.22)', 'rgba(255,160,205,.85)', '#ffc2de', '#ff6eb4'],
-    ['warning', 'rgba(253,224,71,.22)', 'rgba(254,240,138,.85)', '#fff3a3', '#fde047'],
-    ['info', 'rgba(34,230,255,.22)', 'rgba(103,232,249,.85)', '#b8f5ff', '#22e6ff'],
-    ['violet', 'rgba(167,139,250,.28)', 'rgba(196,181,253,.85)', '#ece4ff', '#c4b5fd'],
-    ['blue', 'rgba(96,165,250,.26)', 'rgba(147,197,253,.85)', '#d4e6ff', '#7dbbff']
+    ['default', 'rgba(147,197,253,.28)', 'rgba(191,219,254,.90)', '#f0f6ff', '#cfe0ff'],
+    ['success', 'rgba(74,222,128,.30)', 'rgba(134,239,172,.95)', '#c4ffdc', '#4ade80'],
+    ['danger', 'rgba(255,105,180,.30)', 'rgba(255,160,205,.95)', '#ffd6e9', '#ff6eb4'],
+    ['warning', 'rgba(253,224,71,.30)', 'rgba(254,240,138,.95)', '#fff7bd', '#fde047'],
+    ['info', 'rgba(34,230,255,.30)', 'rgba(103,232,249,.95)', '#d2f9ff', '#22e6ff'],
+    ['violet', 'rgba(167,139,250,.36)', 'rgba(196,181,253,.95)', '#f3edff', '#c4b5fd'],
+    ['blue', 'rgba(96,165,250,.34)', 'rgba(147,197,253,.95)', '#e4efff', '#7dbbff']
   ]
 
   // ── helpers ───────────────────────────────────────────────────────────────
@@ -71,12 +77,12 @@ class ListTableTagLib extends GlassTableTagLib {
   private static String brightStyles(String tableId) {
     String t = '#' + tableId
     StringBuilder sb = new StringBuilder('<style>\n')
-    sb << t << ' .gt-tick-svg .gt-tick-circle, ' << t << ' .gt-tick-svg .gt-tick-check { stroke: #4dffa6; stroke-width: 4; }\n'
-    sb << t << ' .gt-tick-svg.gt-icon-success { filter: drop-shadow(0 0 4px rgba(74,255,160,.95)) drop-shadow(0 0 10px rgba(74,255,160,.55)); }\n'
-    sb << t << ' tbody tr.gt-row-selected td { background-color: rgba(74,255,160,.14) !important; }\n'
+    sb << t << ' .gt-tick-svg .gt-tick-circle, ' << t << ' .gt-tick-svg .gt-tick-check { stroke: #4dffa6; stroke-width: 4.5; }\n'
+    sb << t << ' .gt-tick-svg.gt-icon-success { filter: drop-shadow(0 0 5px rgba(74,255,160,1)) drop-shadow(0 0 12px rgba(74,255,160,.65)); }\n'
+    sb << t << ' tbody tr.gt-row-selected td { background-color: rgba(74,255,160,.20) !important; }\n'
     BRIGHT_BADGES.each { v ->
-      sb << t << ' .gt-badge-' << v[0] << ' { background:' << v[1] << '; border-color:' << v[2] << '; color:' << v[3] << '; font-weight:600; }\n'
-      sb << t << ' .gt-badge-' << v[0] << ' .gt-badge-dot { background:' << v[4] << '; box-shadow: 0 0 8px ' << v[4] << ', 0 0 14px ' << v[4] << '; }\n'
+      sb << t << ' .gt-badge-' << v[0] << ' { background:' << v[1] << '; border-color:' << v[2] << '; color:' << v[3] << '; font-weight:700; }\n'
+      sb << t << ' .gt-badge-' << v[0] << ' .gt-badge-dot { background:' << v[4] << '; box-shadow: 0 0 9px ' << v[4] << ', 0 0 16px ' << v[4] << '; }\n'
     }
     sb << '</style>'
     return sb.toString()
@@ -108,7 +114,8 @@ class ListTableTagLib extends GlassTableTagLib {
   def listTable = { attrs, body ->
     String tableId = (attrs.id ?: "lt-${UUID.randomUUID().toString().take(8)}").toString()
 
-    // headerHtml / headerAlign are NOT in LIST_ONLY_ATTRS, so they are forwarded to renderTable.
+    // headerHtml / headerAlign / emptyTableBody / isRowClickAjax are NOT in LIST_ONLY_ATTRS,
+    // so they are forwarded to renderTable.
     Map tableAttrs = new LinkedHashMap(attrs)
     LIST_ONLY_ATTRS.each { tableAttrs.remove(it) }
     tableAttrs.id = tableId
@@ -137,12 +144,12 @@ class ListTableTagLib extends GlassTableTagLib {
     display: none; align-items: center; gap: 10px;
     padding: 14px 20px; margin-top: 12px;
     border-radius: 12px;
-    background: rgba(58,111,255,.07);
-    border: 1px solid rgba(167,139,250,.18);
-    color: rgba(160,180,255,.55);
-    font-size: 12px; font-family: 'DM Mono', monospace; letter-spacing: .08em;
+    background: rgba(58,111,255,.14);
+    border: 1px solid rgba(190,170,255,.42);
+    color: rgba(215,225,255,.95);
+    font-size: 12px; font-weight: 500; font-family: 'DM Mono', monospace; letter-spacing: .08em;
   }
-  .lt-loading i { animation: ltSpin 1s linear infinite; padding: 0; margin: 0; }
+  .lt-loading i { animation: ltSpin 1s linear infinite; padding: 0; margin: 0; color: #b79bff; }
   @keyframes ltSpin { to { transform: rotate(360deg); } }
   </style>'''
   }
