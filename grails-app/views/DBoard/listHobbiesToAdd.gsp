@@ -45,7 +45,7 @@
                    homeIcon="fas fa-chevron-left"
                    rowController="Hobby"
                    rowAction="addHobbyToUser"
-                   rowParams="${[ac: 'an', slot: slot]}"
+                   rowParams="${[ac: 'an']}"
                    moreController="Hobby"
                    moreAction="listHobbiesForCategory"
                    moreMethod="POST"

@@ -10,6 +10,7 @@ import org.springframework.http.HttpStatus
  * Namespace : glass
  *
  * CHANGES in this version
+ *   - Loading indicator removed (no dimmed table during header reloads, no gtLoading flag).
  *   - NEW attr isRowClickAjax (default TRUE):
  *         true  -> a row click makes the AJAX fetch call (JSON in / JSON out, status icons + alerts,
  *                  row removal) against rowController / rowAction.
@@ -394,7 +395,6 @@ class GlassTableTagLib {
   .gt-wrapper .gt-header-row [data-gt-param].gt-active {
     border-color: var(--gt-violet) !important; color: var(--gt-violet) !important;
   }
-  .gt-wrapper .gt-scroll.gt-loading { opacity: .6; pointer-events: none; transition: opacity .2s; }
   @media (max-width: 575.98px) {
     .gt-wrapper .gt-toolbar,
     .gt-wrapper .gt-header-row { padding-left: 14px; padding-right: 14px; }
@@ -975,14 +975,12 @@ class GlassTableTagLib {
     out << '  if (!tbl) return;'
 
     out << '''
-    // tbl.gtLoading is set by ListTableTagLib while it fetches a page, so the
-    // "no records" state does not flash between "last row removed" and "new rows arrived".
     function updateState() {
       var visible = tbl.querySelectorAll('tbody tr:not(.gt-hidden)').length;
       var total   = tbl.querySelectorAll('tbody tr').length;
       if (cnt)   cnt.textContent = visible === 0 ? '0 rows' : visible + ' of ' + total + ' rows';
       if (empty) {
-        empty.style.display = (visible === 0 && !tbl.gtLoading) ? 'block' : 'none';
+        empty.style.display = (visible === 0) ? 'block' : 'none';
         var noRows = total === 0;                       // truly empty, not just filtered out
         if (emptyCustom)  emptyCustom.style.display  = noRows ? 'block' : 'none';
         if (emptyDefault) emptyDefault.style.display = (noRows && emptyCustom) ? 'none' : 'block';
@@ -1243,7 +1241,6 @@ class GlassTableTagLib {
 
     // ── Header-driven loading (headerController / headerAction / headerParams) ──
     var HEADER_ROW = tbl.closest('.gt-wrapper') ? tbl.closest('.gt-wrapper').querySelector('.gt-header-row') : null;
-    var SCROLL_EL  = tbl.closest('.gt-scroll');
     var headerSeq  = 0;
     var headerTimer = null;
     var clickValues = {};     // values set by clicked data-gt-param/data-gt-value elements
@@ -1423,10 +1420,6 @@ class GlassTableTagLib {
         opts.body = JSON.stringify(params);
       }
 
-      tbl.gtLoading = true;
-      if (SCROLL_EL) SCROLL_EL.classList.add('gt-loading');
-      updateState();
-
       fetch(url, opts)
         .then(function (r) {
           return r.text().then(function (t) {
@@ -1450,12 +1443,6 @@ class GlassTableTagLib {
               res.status >= 200 && res.status < 300 ? 'Response is not a JSON array' : pickMessage(res.json, res.status));
             if (emptyCustom) replaceData([], params);   // invalid response -> show the empty body
           }
-        })
-        .finally(function () {
-          if (seq !== headerSeq) return;
-          tbl.gtLoading = false;
-          if (SCROLL_EL) SCROLL_EL.classList.remove('gt-loading');
-          updateState();
         });
     }
 

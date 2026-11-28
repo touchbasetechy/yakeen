@@ -30,7 +30,7 @@ import grails.gsp.TagLib
  *                                              set is therefore requested at offset 0.
  *                                              keep: the offset is left alone (the removed row still
  *                                              exists server-side in the list being paged).
- *   loadingText, scrollThreshold, bright (default true: extra bright badges / tick)
+ *   scrollThreshold, bright (default true: extra bright badges / tick)
  *
  * Refill: when the last row is removed (event gt:empty from glass:table) the next set of rows
  * (e.g. hobbies) is fetched with the same AJAX call used for infinite scroll and appended.
@@ -58,7 +58,7 @@ class ListTableTagLib extends GlassTableTagLib {
   private static final List<String> LIST_ONLY_ATTRS = [
     'moreController', 'moreAction', 'moreParams', 'moreMethod',
     'max', 'offset', 'offsetOnRemove',
-    'loadingText', 'scrollThreshold', 'bright'
+    'scrollThreshold', 'bright'
   ]
 
   /** [variant, background, border, text, dot] */
@@ -123,7 +123,6 @@ class ListTableTagLib extends GlassTableTagLib {
       tableAttrs.rowParams = cleanParams(tableAttrs.rowParams)
     }
 
-    emitLoadingStyles()
     renderTable(tableAttrs, body)          // <- the whole glass:table, inherited
 
     if (attrs.bright?.toString() != 'false') {
@@ -133,26 +132,6 @@ class ListTableTagLib extends GlassTableTagLib {
   }
 
   // ── pieces ────────────────────────────────────────────────────────────────
-
-  protected void emitLoadingStyles() {
-    if (request.getAttribute('_listTableStylesEmitted')) {
-      return
-    }
-    request.setAttribute('_listTableStylesEmitted', true)
-    out << '''<style>
-  .lt-loading {
-    display: none; align-items: center; gap: 10px;
-    padding: 14px 20px; margin-top: 12px;
-    border-radius: 12px;
-    background: rgba(58,111,255,.14);
-    border: 1px solid rgba(190,170,255,.42);
-    color: rgba(215,225,255,.95);
-    font-size: 12px; font-weight: 500; font-family: 'DM Mono', monospace; letter-spacing: .08em;
-  }
-  .lt-loading i { animation: ltSpin 1s linear infinite; padding: 0; margin: 0; color: #b79bff; }
-  @keyframes ltSpin { to { transform: rotate(360deg); } }
-  </style>'''
-  }
 
   protected void renderInfiniteScroll(Map attrs, String tableId) {
     if (!(attrs.moreController && attrs.moreAction && attrs.fields)) {
@@ -178,13 +157,9 @@ class ListTableTagLib extends GlassTableTagLib {
     int max = toInt(attrs.max, 10)
     int threshold = toInt(attrs.scrollThreshold, 200)
     String offsetJs = (attrs.offset != null && attrs.offset.toString().trim()) ? String.valueOf(toInt(attrs.offset, 0)) : 'null'
-    String loadingText = (attrs.loadingText ?: 'Loading more\u2026').toString()
     boolean shiftOnRemove = (attrs.offsetOnRemove ?: 'shift').toString() != 'keep'
 
     String badgeHtml = buildBadgeHtml(attrs)
-
-    out << '<div id="' + tableId.encodeAsHTML() + '-loading" class="lt-loading">'
-    out << '<i class="fa-solid fa-spinner"></i><span>' + loadingText.encodeAsHTML() + '</span></div>'
 
     out << '<script>'
     out << '(function () {'
@@ -205,7 +180,6 @@ class ListTableTagLib extends GlassTableTagLib {
     var tbl = document.getElementById(TABLE_ID);
     if (!tbl) return;
     var tbody     = tbl.querySelector('tbody');
-    var loadingEl = document.getElementById(TABLE_ID + '-loading');
     var counter   = tbody.querySelectorAll('tr').length;
     var offset    = OFFSET_ATTR !== null ? OFFSET_ATTR : counter;
     var loading   = false;
@@ -213,7 +187,6 @@ class ListTableTagLib extends GlassTableTagLib {
     var failed    = false;
     var refillAfterEmpty = false;   // true while refilling after the last row was removed (gt:empty)
     var loadGen   = 0;     // bumped on every header reload so stale page requests are ignored
-    var LOADING_TEXT = loadingEl ? loadingEl.querySelector('span').textContent : '';
 
     function isNearBottom() {
       return (window.innerHeight + window.scrollY) >= document.body.offsetHeight - THRESHOLD;
@@ -268,10 +241,6 @@ class ListTableTagLib extends GlassTableTagLib {
       failed = true;
       console.error('[listTable]', msg);
       notifyError(msg);
-      if (loadingEl) {
-        loadingEl.querySelector('span').textContent = msg;
-        loadingEl.style.display = 'flex';
-      }
     }
 
     // Header control values (set by glass:table's header loading) travel with every page request.
@@ -307,12 +276,6 @@ class ListTableTagLib extends GlassTableTagLib {
       if (loading || exhausted) return;
       loading = true;
       failed = false;
-      tbl.gtLoading = true;                       // suppress the "no records" flash
-      if (tbl.gtUpdateState) tbl.gtUpdateState();
-      if (loadingEl) {
-        loadingEl.querySelector('span').textContent = LOADING_TEXT;
-        loadingEl.style.display = 'flex';
-      }
 
       var gen = loadGen;
       var req = buildRequest();
@@ -339,9 +302,6 @@ class ListTableTagLib extends GlassTableTagLib {
         .finally(function () {
           if (gen !== loadGen) return;
           loading = false;
-          tbl.gtLoading = false;
-          if (tbl.gtUpdateState) tbl.gtUpdateState();
-          if (loadingEl && !failed) loadingEl.style.display = 'none';
 
           // Refill after the last row was removed came back empty: nothing left to show.
           // GlassTableTagLib reacts by removing the exhausted option from a header glass:select.
@@ -371,7 +331,6 @@ class ListTableTagLib extends GlassTableTagLib {
       failed = false;
       loading = false;
       refillAfterEmpty = false;
-      if (loadingEl) loadingEl.style.display = 'none';
     });
 
     // Rows were replaced from the header controls: restart paging after them.

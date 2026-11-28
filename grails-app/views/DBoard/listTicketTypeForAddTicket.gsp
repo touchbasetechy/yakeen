@@ -118,6 +118,7 @@
   <g:if test="${ticketTypes}">
     <glass:listTable id="ticketTypeTable"
                      cols="Ticket Type, Description, Status"
+                     data="${ticketTypes}"
                      caption="Select Ticket Type"
                      searchable="true"
                      emptyText="No ticket types match your search"
@@ -128,17 +129,6 @@
                      homeController="DBoard"
                      homeIcon="fas fa-home"
                      rowTickCol="2">
-
-      <g:each in="${ticketTypes}" var="ticketType">
-        <tr data-ticket-type-id="${ticketType?.id}"
-            data-ticket-type-name="${ticketType?.name?.encodeAsHTML()}">
-          <td>${ticketType?.name?.encodeAsHTML()}</td>
-          <td>${ticketType?.description?.encodeAsHTML()}</td>
-          <td>
-            <glass:tableBadge text="Available" variant="violet" dot="true"/>
-          </td>
-        </tr>
-      </g:each>
     </glass:listTable>
 
     <!-- Loading indicator -->
