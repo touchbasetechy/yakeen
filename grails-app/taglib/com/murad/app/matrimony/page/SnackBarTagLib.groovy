@@ -321,7 +321,6 @@ class SnackBarTagLib {
    * @attr message REQUIRED - The message to display
    * @attr type - Type of snackbar: 'info', 'success', 'warning', or 'error' (default: 'info')
    * @attr duration - Duration in milliseconds (default: 5000, use 0 for persistent)
-   * @attr id - Optional ID for the snackbar element
    */
   def show = { attrs ->
     // Required attribute validation
@@ -329,10 +328,9 @@ class SnackBarTagLib {
       throwTagError("Tag [show] is missing required attribute [message]")
     }
 
-    String message = attrs.message
+    String message = attrs.message.toString()
     String type = attrs.type ?: 'info'
     String duration = attrs.duration ?: '5000'
-    String id = attrs.id ? ", '${attrs.id}'" : ''
 
     out << """
 <script>
@@ -350,24 +348,27 @@ class SnackBarTagLib {
    * Usage: <glass:flashMessages />
    */
   def flashMessages = { attrs ->
-    def flash = request.getAttribute('org.codehaus.groovy.grails.FLASH_SCOPE') ?: [:]
+    // `flash` is available directly inside a TagLib (Grails 3+). The old
+    // 'org.codehaus.groovy.grails.FLASH_SCOPE' request attribute is Grails 2
+    // only and returns null on newer versions, so flash messages never showed.
+    def flashScope = flash ?: [:]
 
     def messages = []
 
-    if (flash.success) {
-      messages << [message: flash.success, type: 'success']
+    if (flashScope.success) {
+      messages << [message: flashScope.success, type: 'success']
     }
-    if (flash.error) {
-      messages << [message: flash.error, type: 'error']
+    if (flashScope.error) {
+      messages << [message: flashScope.error, type: 'error']
     }
-    if (flash.warning) {
-      messages << [message: flash.warning, type: 'warning']
+    if (flashScope.warning) {
+      messages << [message: flashScope.warning, type: 'warning']
     }
-    if (flash.info) {
-      messages << [message: flash.info, type: 'info']
+    if (flashScope.info) {
+      messages << [message: flashScope.info, type: 'info']
     }
-    if (flash.message && !flash.success && !flash.error && !flash.warning && !flash.info) {
-      messages << [message: flash.message, type: 'info']
+    if (flashScope.message && !flashScope.success && !flashScope.error && !flashScope.warning && !flashScope.info) {
+      messages << [message: flashScope.message, type: 'info']
     }
 
     if (messages) {
@@ -398,7 +399,7 @@ class SnackBarTagLib {
       throwTagError("Tag [trigger] is missing required attribute [message]")
     }
 
-    String message = attrs.message.encodeAsJavaScript()
+    String message = attrs.message.toString().encodeAsJavaScript()
     String type = attrs.type ?: 'info'
     String duration = attrs.duration ?: '5000'
     String label = attrs.label ?: 'Show Message'

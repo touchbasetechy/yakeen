@@ -20,14 +20,14 @@
 
 <body>
 
-%{--<glass:navbar brand="MURAD" brandUrl="/">--}%
+%{--<glass:navbar brand="${grailsApplication.metadata.getApplicationName()}" brandUrl="/">--}%
 %{--  <glass:navItem href="/" active="${true}">Home</glass:navItem>--}%
 %{--  <glass:navItem href="/about">About</glass:navItem>--}%
 %{--  <glass:navItem href="/services">Services</glass:navItem>--}%
 %{--  <glass:navItem href="/contact">Contact</glass:navItem>--}%
 %{--</glass:navbar>--}%
 <glass:simplenavbar
-  brand="MURAD"
+  brand="${grailsApplication.config.getProperty('info.app.shortName')}"
   brandUrl="/"
   brandImage="${asset.assetPath(src: 'matrimony-logo.png')}"/>
 <header>

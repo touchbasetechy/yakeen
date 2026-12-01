@@ -22,7 +22,7 @@
 
 <body>
 <glass:simplenavbar
-  brand="MURAD"
+  brand="${grailsApplication.config.getProperty('info.app.shortName')}"
   brandUrl="/"
   brandImage="${asset.assetPath(src: 'matrimony-logo.png')}"/>
 <header>

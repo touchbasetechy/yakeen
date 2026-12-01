@@ -12,9 +12,7 @@
   <tr>
     <td>No ticket types found.</td>
     <td>
-      <glass:tableBadge text="Unavailable" variant="danger" dot="true"/>
-    </td>
-    <td>
+      Click
       <glass:tableActions>
         <glass:tableActionBtn
           icon="fa-solid fa-plus"
@@ -24,6 +22,10 @@
           variant="success"
           title="Add Ticket Type"/>
       </glass:tableActions>
+      to raise a ticket
+    </td>
+    <td>
+      <glass:tableBadge text="Unavailable" variant="danger" dot="true"/>
     </td>
   </tr>
 </g:set>
@@ -52,7 +54,8 @@
                    badgeText="Available"
                    badgeVariant="violet"
                    loadingText="Loading more ticket types…"
-                   max="10">
+                   max="10"
+                   rowTickCol="2">
   </glass:listTable>
 </div><!-- /.page-wrap -->
 

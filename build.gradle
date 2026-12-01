@@ -1,3 +1,5 @@
+import org.apache.tools.ant.filters.ReplaceTokens
+
 buildscript {
   repositories {
     gradlePluginPortal()
@@ -17,6 +19,12 @@ plugins {
   id "com.bertramlabs.asset-pipeline"
   id "application"
   id "eclipse"
+}
+
+processResources {
+  filesMatching('application.yml') {
+    filter(ReplaceTokens, tokens: ['info.app.shortName': project.findProperty('appShortName') ?: ''])
+  }
 }
 
 group = "Yakeen Matrimony"
