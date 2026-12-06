@@ -16,13 +16,13 @@ import groovy.util.logging.Slf4j
  * ── PANEL BEHAVIOR ────────────────────────────────────────────────────
  *  Open   : hover (real pointer devices only, via mouseenter), tapping/
  *           clicking the icon area, or keyboard focus entering the card.
- *  Close  : clicking/tapping anywhere inside the panel, clicking/tapping
- *           anywhere outside the card, keyboard focus leaving the card,
- *           mouse leaving the card, or pressing Escape.
+ *  Close  : clicking/tapping anywhere outside the card, keyboard focus
+ *           leaving the card, mouse leaving the card, or pressing Escape.
+ *  Click  : the panel itself is a link — clicking/tapping the open "View
+ *           Profile" panel navigates to the same profile URL as the card
+ *           body's stretched-link.
  *  The panel is deliberately NOT opened by clicking the lower/body area —
- *  that area is the card's stretched-link (navigates to the profile) when
- *  the panel is closed, and becomes the panel's own click-to-close surface
- *  once it's open.
+ *  that area is the card's stretched-link (navigates to the profile).
  *
  * ── USAGE ──────────────────────────────────────────────────────────────
  *
@@ -39,8 +39,26 @@ import groovy.util.logging.Slf4j
  *                    email="${person[3]}" gender="${person[4]}"
  *                    controller="profile" action="view"/>
  *
+ *  <!-- Custom margin around the card -->
+ *  <glass2:userCard id="${person[0]}" firstName="${person[1]}" lastName="${person[2]}"
+ *                    email="${person[3]}" gender="${person[4]}" margin="1.5rem"/>
+ *
+ * ── LINK FORMAT ───────────────────────────────────────────────────────
+ *  The REQUEST ATTRIBUTE 'currentSlot' (request.getAttribute, NOT a request
+ *  param) decides the URL shape:
+ *    with a slot    : /u/{currentSlot}/{controller}/{action}?id={id}
+ *    without a slot : /{controller}/{action}?id={id}
+ *  The context path (if the app is deployed under one) is added automatically.
+ *
+ * ── STAGGER EFFECT ────────────────────────────────────────────────────
+ *  Each card fades and slides up on page load, delayed by its position among
+ *  the userCard tags rendered in the current request (card 0 = no delay,
+ *  card 1 = 1 x staggerDelay, ...). The step is capped at MAX_STAGGER_STEPS
+ *  so long lists don't leave the last cards waiting several seconds.
+ *  Disabled automatically for users who prefer reduced motion.
+ *
  * ── ATTRIBUTES ────────────────────────────────────────────────────────
- *  id          REQUIRED - person id, passed as the 'personId' link param
+ *  id          REQUIRED - person id, passed as the 'id' query param of the link
  *  firstName   REQUIRED
  *  lastName    REQUIRED
  *  email       REQUIRED
@@ -50,8 +68,11 @@ import groovy.util.logging.Slf4j
  *  faStyle     FontAwesome style prefix: fas, far, fab, fal, fad (default: 'fas') - used with faIcon
  *  controller  Link controller (default: 'spouseprofile')
  *  action      Link action (default: 'readSpouseProfile')
- *  paramName   Name of the id param passed to the link (default: 'personId')
+ *  paramName   Name of the id query param passed to the link (default: 'id')
  *  width       Card width, any CSS width value (default: '18rem')
+ *  margin      Outer margin around the card, any CSS margin value (default: '0.75rem')
+ *  stagger     Enable the staggered fade/slide-in entrance (default: true; pass false to disable)
+ *  staggerDelay  Delay added per card, any CSS time value (default: '80ms')
  *  panelText   Text shown on the slide-in panel (default: 'View Profile')
  *  panelIcon   Full icon class string shown on the panel (default: 'fa-solid fa-eye')
  */
@@ -62,6 +83,9 @@ class UserCardTagLib {
 
   private static final String STYLE_SENTINEL = 'glass2UserCardStyleInjected'
   private static final String SCRIPT_SENTINEL = 'glass2UserCardScriptInjected'
+  private static final String INDEX_ATTRIBUTE = 'glass2UserCardIndex'
+  private static final String SLOT_ATTRIBUTE = 'currentSlot'
+  private static final int MAX_STAGGER_STEPS = 12
 
   def userCard = { attrs, body ->
 
@@ -72,8 +96,16 @@ class UserCardTagLib {
     def gender = attrs.gender ?: ''
     def controller = attrs.controller ?: 'spouseprofile'
     def action = attrs.action ?: 'readSpouseProfile'
-    def paramName = attrs.paramName ?: 'personId'
+    def paramName = attrs.paramName ?: 'id'
     def width = attrs.width ?: '18rem'
+    def margin = attrs.margin ?: '0.75rem'
+    def stagger = attrs.stagger == null ? true : attrs.stagger.toString().toBoolean()
+    def staggerDelay = attrs.staggerDelay ?: '80ms'
+
+    // Position of this card among the userCard tags rendered in this request
+    int cardIndex = (request.getAttribute(INDEX_ATTRIBUTE) ?: 0) as int
+    request.setAttribute(INDEX_ATTRIBUTE, cardIndex + 1)
+    int staggerStep = Math.min(cardIndex, MAX_STAGGER_STEPS)
     def panelText = attrs.panelText ?: 'View Profile'
     def panelIcon = attrs.panelIcon ?: 'fa-solid fa-eye'
 
@@ -81,10 +113,18 @@ class UserCardTagLib {
 
     emitAssets()
 
-    def href = g.createLink(controller: controller, action: action, params: [(paramName): personId])
+    // Build /u/{slot}/{controller}/{action}?id=.. when a currentSlot request
+    // ATTRIBUTE is present, otherwise /{controller}/{action}?id=..
+    def currentSlot = request.getAttribute(SLOT_ATTRIBUTE)?.toString()?.trim()
+    def pathPrefix = currentSlot ? "/u/${owner.encodeSegment(currentSlot)}" : ''
+    def href = g.createLink(
+      uri: "${pathPrefix}/${controller}/${action}".toString(),
+      params: [(paramName): personId]
+    )
 
     out << """
-<div class="glass2-user-card" tabindex="0" style="width: ${width};">
+<div class="glass2-user-card${stagger ? ' glass2-user-card-stagger' : ''}" tabindex="0"
+     style="width: ${width}; margin: ${margin}; --gt-stagger-index: ${staggerStep}; --gt-stagger-delay: ${staggerDelay};">
   <div class="glass2-user-card-icon-wrap" data-gt-trigger>
     <i class="${icon}"></i>
   </div>
@@ -103,12 +143,12 @@ class UserCardTagLib {
       </div>
       <a href="${href}" class="stretched-link"></a>
     </div>
-    <div class="glass2-user-card-panel" data-gt-panel>
+    <a href="${href}" class="glass2-user-card-panel" data-gt-panel tabindex="-1">
       <div class="glass2-user-card-panel-inner">
         <i class="${panelIcon}"></i>
         <span>${panelText}</span>
       </div>
-    </div>
+    </a>
   </div>
 </div>
 """
@@ -130,6 +170,14 @@ class UserCardTagLib {
       case 'male': return 'fa-solid fa-person'
       default: return 'fa-solid fa-user'
     }
+  }
+
+  /**
+   * Percent-encodes a single URL path segment (spaces as %20, not '+').
+   * Must NOT be private — called via owner. from the tag closure.
+   */
+  String encodeSegment(String value) {
+    return URLEncoder.encode(value, 'UTF-8').replace('+', '%20')
   }
 
   private void emitAssets() {
@@ -164,6 +212,19 @@ class UserCardTagLib {
 }
 .glass2-user-card.gt-panel-open {
   box-shadow: 0 10px 28px rgba(0,0,0,0.16);
+}
+
+/* ── Staggered entrance ────────────────────────────────────────────────
+   Per-card delay = index x delay-step, supplied as inline CSS variables.
+   fill-mode 'backwards' keeps the card hidden during its delay but leaves
+   no transform behind afterwards, so hover/other transforms still work. */
+.glass2-user-card-stagger {
+  animation: glass2-card-in 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--gt-stagger-index, 0) * var(--gt-stagger-delay, 80ms));
+}
+@keyframes glass2-card-in {
+  from { opacity: 0; transform: translateY(24px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 /* ── Icon area — the panel never covers this ─────────────────────────── */
@@ -256,6 +317,8 @@ class UserCardTagLib {
   transition: transform 0.32s cubic-bezier(0.4,0,0.2,1), opacity 0.32s ease;
   pointer-events: none;
   cursor: pointer;
+  text-decoration: none;
+  color: inherit;
   z-index: 2;
 }
 .glass2-user-card.gt-panel-open .glass2-user-card-panel {
@@ -294,6 +357,9 @@ class UserCardTagLib {
   .glass2-user-card-panel {
     transition: none !important;
   }
+  .glass2-user-card-stagger {
+    animation: none !important;
+  }
 }
 </style>
 '''
@@ -327,7 +393,6 @@ class UserCardTagLib {
   document.addEventListener('DOMContentLoaded', function () {
     document.querySelectorAll('.glass2-user-card').forEach(function (card) {
       var trigger = card.querySelector('[data-gt-trigger]');
-      var panel = card.querySelector('[data-gt-panel]');
 
       // Real mouse hover (fine pointer, hover-capable) opens/closes naturally.
       if (canHover) {
@@ -361,15 +426,8 @@ class UserCardTagLib {
         });
       }
 
-      // Clicking/tapping anywhere inside the open panel closes it, and
-      // does NOT trigger the underlying stretched-link navigation.
-      if (panel) {
-        panel.addEventListener('click', function (e) {
-          e.preventDefault();
-          e.stopPropagation();
-          closeCard(card);
-        });
-      }
+      // The panel is an <a href> pointing at the profile URL, so clicking or
+      // tapping it navigates natively — no handler needed here.
     });
 
     // Clicking/tapping anywhere outside a currently-open card closes it.

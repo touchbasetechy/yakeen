@@ -3,33 +3,31 @@ package com.murad.app.matrimony
 import grails.gorm.transactions.Transactional
 import grails.plugin.springsecurity.annotation.Secured
 import grails.validation.ValidationException
+import org.grails.web.json.JSONObject
 
 class SearchController {
 
+  // respond() negotiates the format; pin it to JSON so a missing or odd Accept header can't produce a 406
+  static responseFormats = ['json']
+
   def searchService
   def religionService
-  def heightService
-  def weightService
   def additionalSpouseDetailsService
   def countriesService
+  def springSecurityService
 
   @Secured(['ROLE_USER'])
   def index() {
-    Person person = Person.get(request.getAttribute("currentPerson") as Long)
+    Person person = resolveCurrentPerson()
     def religions = religionService.getReligionsWithCaste()
 
-    // Ensure we have spouseDetails, create empty one if null
     def spouseDetails = person?.spouseDetails
     if (!spouseDetails) {
-      // You might want to create a default SpouseDetails object
-      // or handle this case based on your business logic
       log.warn("No spouse details found for person: ${person?.id}")
     }
 
     def spouseFamilyPreferences = person?.spouseFamilyDetails
     if (!spouseFamilyPreferences) {
-      // You might want to create a default SpouseDetails object
-      // or handle this case based on your business logic
       log.warn("No spouse family preferences found for person: ${person?.id}")
     }
 
@@ -38,8 +36,6 @@ class SearchController {
     return [spouseDetails          : spouseDetails,
             spouseFamilyPreferences: spouseFamilyPreferences,
             additionalSpouseDetails: person?.additionalSpouseDetails,
-            heights                : heightService.getHeights(),
-            weights                : weightService.getHeights(),
             religions              : religions,
             educations             : additionalSpouseDetailsService.getEducations(),
             countries              : countries]
@@ -47,81 +43,99 @@ class SearchController {
 
   @Secured(['ROLE_USER'])
   def search() {
-    def searchResult = searchService.search(params)
+    Person person = resolveCurrentPerson()
+    if (!person) {
+      jsonResponse([success: false, message: "Your session has expired. Please sign in again."], 401)
+      return
+    }
 
-    // If you need to pass spouseDetails and religions to the search view as well
-//    Person person = Person.get(session.personId)
-    def religions = religionService.getReligionsWithCaste()
-//    def spouseDetails = person?.spouseDetails
+    def body = request.JSON
+    Map spouseDetails = asMap(body?.spouseDetails)
+    Map spouseFamilyPreferences = asMap(body?.spouseFamilyPreferences)
+    Map additionalSpouseDetails = asMap(body?.additionalSpouseDetails)
 
-    render(view: 'search', model: [
-      searchResult: searchResult,
-//      spouseDetails: spouseDetails,
-      religions   : religions
-    ])
+    Map result
+    try {
+      result = searchService.search(spouseDetails, spouseFamilyPreferences, additionalSpouseDetails, person)
+    } catch (Exception e) {
+      log.error("Search failed for person ${person.id}", e)
+      jsonResponse([success: false, message: "Search failed. Please try again."], 500)
+      return
+    }
+
+    if (!result.success) {
+      jsonResponse([success: false, message: result.errors ? result.errors.join(' ') : "Please check your search criteria."], 400)
+      return
+    }
+
+    // The results page is a separate request, so keep what it needs in the session
+    session.searchResult = result.results
+    session.searchWarnings = result.warnings
+
+    int count = result.results.size()
+    if (count < 1) {
+      jsonResponse([success : true,
+                    message : "No profiles match your search yet.",
+                    count   : count,
+                    warnings: result.warnings], 200)
+    } else {
+      jsonResponse([success    : true,
+                    message    : "Found ${count} matching profile${count == 1 ? '' : 's'}.".toString(),
+                    count      : count,
+                    warnings   : result.warnings,
+                    redirectUrl: createLink(action: 'searchResults', params: [slot: "${request.getAttribute('currentSlot')}"])], 200)
+    }
   }
 
+  @Secured(['ROLE_USER'])
   def searchResults() {
-    // Implementation for search results if needed
+    // Always give the view a list: a null here caused searchResult.size() to blow up the page
+    return [searchResult  : (session.searchResult ?: []),
+            searchWarnings: (session.searchWarnings ?: []),
+            religions     : religionService.getReligionsWithCaste()]
   }
 
   @Secured(['ROLE_USER'])
   @Transactional
   def saveSpouseDetails() {
     try {
-      Person person = request?.person
+      Person person = resolveCurrentPerson()
+      if (!person) {
+        jsonResponse([success: false, message: "Your session has expired. Please sign in again."], 401)
+        return
+      }
 
-      // Find or create spouse details
       SpouseDetails spouseDetails = person.spouseDetails ?: new SpouseDetails()
+      List<String> fields = ['minAge', 'maxAge', 'religion', 'caste', 'smokingHabit', 'drinkingHabit']
 
-      // Bind parameters efficiently
-      bindData(spouseDetails, params, [include: ['minAge', 'maxAge', 'religion', 'caste', 'smokingHabit', 'drinkingHabit']])
+      bindData(spouseDetails, requestData(), [include: fields])
 
-      // Set gender based on person's gender
+      // The preferred gender is always the opposite of the person's own
       spouseDetails.gender = person?.personDetails?.gender == 'Female' ? 'Male' : 'Female'
 
-      // Set the bidirectional relationship
       spouseDetails.person = person
       person.spouseDetails = spouseDetails
 
-      // Normalize null/empty values
       ['religion', 'caste', 'smokingHabit', 'drinkingHabit'].each { field ->
         if (!spouseDetails[field]) {
           spouseDetails[field] = ''
         }
       }
 
-      // Save the person (cascade will save spouseDetails)
       if (!person.validate()) {
-        def errorMessages = person.errors.allErrors.collect { message(error: it) }.join(', ')
-        response.status = 400
-        render(contentType: 'application/json') {
-          [success: false, message: "Validation failed", errors: errorMessages]
-        }
+        jsonResponse([success: false, message: "Validation failed", errors: errorText(person)], 400)
         return
       }
 
       person.save(flush: true, failOnError: true)
-
-      flash.message = "Spouse details added successfully!"
       session.personId = person.id
 
-      render(contentType: 'application/json') {
-        [success: true, message: flash.message]
-      }
-
+      jsonResponse([success: true, message: "Spouse details saved successfully!"], 200)
     } catch (ValidationException e) {
-      def errorMessages = e.errors.allErrors.collect { message(error: it) }.join(', ')
-      response.status = 400
-      render(contentType: 'application/json') {
-        [success: false, message: "Failed to add spouse details", errors: errorMessages]
-      }
+      jsonResponse([success: false, message: "Failed to save spouse details", errors: errorText(e)], 400)
     } catch (Exception e) {
       log.error("Error saving spouse details", e)
-      response.status = 500
-      render(contentType: 'application/json') {
-        [success: false, message: "An unexpected error occurred: ${e.message}"]
-      }
+      jsonResponse([success: false, message: "An unexpected error occurred: ${e.message}".toString()], 500)
     }
   }
 
@@ -129,60 +143,41 @@ class SearchController {
   @Transactional
   def saveSpouseFamilyDetails() {
     try {
-      Person person = request?.person
+      Person person = resolveCurrentPerson()
+      if (!person) {
+        jsonResponse([success: false, message: "Your session has expired. Please sign in again."], 401)
+        return
+      }
 
-      // Find or create spouse family details
-      SpouseFamilyDetails spouseFamilyDetails = person?.spouseFamilyDetails ?: new SpouseFamilyDetails()
+      SpouseFamilyDetails spouseFamilyDetails = person.spouseFamilyDetails ?: new SpouseFamilyDetails()
+      List<String> fields = ['maritalStatus', 'children', 'childrenStatus', 'height', 'weight',
+                             'familyStatus', 'familyType', 'familyValues', 'disabilities']
 
-      // List of fields to bind
-      def fields = ['maritalStatus', 'children', 'childrenStatus', 'height', 'weight',
-                    'familyStatus', 'familyType', 'familyValues', 'disabilities']
+      bindData(spouseFamilyDetails, requestData(), [include: fields])
 
-      // Bind parameters efficiently using bindData
-      bindData(spouseFamilyDetails, params, [include: fields])
-
-      // Normalize null/empty values to empty strings
       fields.each { field ->
         if (!spouseFamilyDetails[field]) {
           spouseFamilyDetails[field] = ''
         }
       }
 
-      // Set bidirectional relationship
       spouseFamilyDetails.person = person
       person.spouseFamilyDetails = spouseFamilyDetails
 
-      // Validate before saving
       if (!person.validate()) {
-        def errorMessages = person.errors.allErrors.collect { message(error: it) }.join(', ')
-        response.status = 400
-        render(contentType: 'application/json') {
-          [success: false, message: "Validation failed", errors: errorMessages]
-        }
+        jsonResponse([success: false, message: "Validation failed", errors: errorText(person)], 400)
         return
       }
 
-      // Save the person (cascade will save spouseFamilyDetails)
       person.save(flush: true, failOnError: true)
-
-      flash.message = "Spouse family details added successfully!"
       session.personId = person.id
 
-      render(contentType: 'application/json') {
-        [success: true, message: flash.message]
-      }
+      jsonResponse([success: true, message: "Spouse family preferences saved successfully!"], 200)
     } catch (ValidationException e) {
-      def errorMessages = e.errors.allErrors.collect { message(error: it) }.join(', ')
-      response.status = 400
-      render(contentType: 'application/json') {
-        [success: false, message: "Failed to add spouse family details", errors: errorMessages]
-      }
+      jsonResponse([success: false, message: "Failed to save spouse family preferences", errors: errorText(e)], 400)
     } catch (Exception e) {
       log.error("Error saving spouse family details", e)
-      response.status = 500
-      render(contentType: 'application/json') {
-        [success: false, message: "An unexpected error occurred: ${e.message}"]
-      }
+      jsonResponse([success: false, message: "An unexpected error occurred: ${e.message}".toString()], 500)
     }
   }
 
@@ -190,59 +185,93 @@ class SearchController {
   @Transactional
   def saveAdditionalSpouseDetails() {
     try {
-      Person person = request?.person
+      Person person = resolveCurrentPerson()
+      if (!person) {
+        jsonResponse([success: false, message: "Your session has expired. Please sign in again."], 401)
+        return
+      }
 
-      // Find or create additional spouse details
-      AdditionalSpouseDetails additionalSpouseDetails = person?.additionalSpouseDetails ?: new AdditionalSpouseDetails()
+      AdditionalSpouseDetails additionalSpouseDetails = person.additionalSpouseDetails ?: new AdditionalSpouseDetails()
+      List<String> fields = ['education', 'profession', 'salary', 'salaryFor', 'workLocation', 'workingCountry']
 
-      // List of fields to bind
-      def fields = ['education', 'profession', 'salary', 'salaryFor', 'workLocation', 'workingCountry']
+      bindData(additionalSpouseDetails, requestData(), [include: fields])
 
-      // Bind parameters efficiently using bindData
-      bindData(additionalSpouseDetails, params, [include: fields])
-
-      // Normalize null/empty values to empty strings
       fields.each { field ->
         if (!additionalSpouseDetails[field]) {
           additionalSpouseDetails[field] = ''
         }
       }
 
-      // Set bidirectional relationship
       additionalSpouseDetails.person = person
       person.additionalSpouseDetails = additionalSpouseDetails
 
-      // Validate before saving
       if (!person.validate()) {
-        def errorMessages = person.errors.allErrors.collect { message(error: it) }.join(', ')
-        response.status = 400
-        render(contentType: 'application/json') {
-          [success: false, message: "Validation failed", errors: errorMessages]
-        }
+        jsonResponse([success: false, message: "Validation failed", errors: errorText(person)], 400)
         return
       }
 
-      // Save the person (cascade will save additionalSpouseDetails)
       person.save(flush: true, failOnError: true)
-
-      flash.message = "Additional spouse details added successfully!"
       session.personId = person.id
 
-      render(contentType: 'application/json') {
-        [success: true, message: flash.message]
-      }
+      jsonResponse([success: true, message: "Additional spouse details saved successfully!"], 200)
     } catch (ValidationException e) {
-      def errorMessages = e.errors.allErrors.collect { message(error: it) }.join(', ')
-      response.status = 400
-      render(contentType: 'application/json') {
-        [success: false, message: "Failed to add additional spouse details", errors: errorMessages]
-      }
+      jsonResponse([success: false, message: "Failed to save additional spouse details", errors: errorText(e)], 400)
     } catch (Exception e) {
       log.error("Error saving additional spouse details", e)
-      response.status = 500
-      render(contentType: 'application/json') {
-        [success: false, message: "An unexpected error occurred: ${e.message}"]
+      jsonResponse([success: false, message: "An unexpected error occurred: ${e.message}".toString()], 500)
+    }
+  }
+
+  // ── helpers ──────────────────────────────────────────────────────────────
+
+  /**
+   * Sends a JSON body with the given HTTP status, via respond().
+   *
+   * respond(body, [status: n]) is a trap when body is a Map: Groovy dispatches two
+   * Map arguments to respond(Map namedArgs, Object value), so the first map is read
+   * as the options and [status: n] is rendered as the body ({"status":200}, no message).
+   * Passing the options first makes that dispatch explicit and correct.
+   */
+  private void jsonResponse(Map body, int status) {
+    respond([status: status], body)
+  }
+
+  /**
+   * The index action and the old search action read "currentPerson", while the
+   * save actions read "person". Look in both, then ask Spring Security.
+   */
+  private Person resolveCurrentPerson() {
+    def person = request.getAttribute('currentPerson') ?: request.getAttribute('person')
+    if (!person) {
+      try {
+        person = springSecurityService?.currentUser
+      } catch (Exception e) {
+        log.warn("Could not resolve current user from Spring Security: ${e.message}")
       }
     }
+    return person as Person
+  }
+
+  /** JSON null arrives as JSONObject.NULL, which isn't a Map. */
+  private static Map asMap(def value) {
+    (value instanceof Map) ? (value as Map) : [:]
+  }
+
+  /**
+   * The page posts a JSON body; fall back to normal form params so older
+   * callers keep working. JSON nulls become real nulls before binding.
+   */
+  private Map requestData() {
+    def source = request.JSON ?: params
+    Map clean = [:]
+    source.each { key, value ->
+      clean[key as String] = JSONObject.NULL.equals(value) ? null : value
+    }
+    return clean
+  }
+
+  private String errorText(def withErrors) {
+    def errors = (withErrors instanceof ValidationException) ? withErrors.errors : withErrors.errors
+    errors.allErrors.collect { message(error: it) }.join(', ')
   }
 }

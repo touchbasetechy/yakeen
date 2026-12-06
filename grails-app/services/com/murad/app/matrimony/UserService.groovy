@@ -9,14 +9,19 @@ import org.springframework.security.core.userdetails.UsernameNotFoundException
 @Transactional
 class UserService implements UserDetailsService {
 
+  static final String DEFAULT_ROLE = 'ROLE_USER'
+
   SpringSecurityService springSecurityService
 
   @Override
   UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-    Person person = Person.findByEMail(username)
+    // findWhere avoids the findByEMail property-name resolution quirk for "eMail"
+    Person person = Person.findWhere(eMail: username)
     if (!person) {
       throw new UsernameNotFoundException("User not found: ${username}")
     }
+    // Spring Security reads authorities after this session closes, so initialise the lazy collection now
+    person.personTypes?.size()
     return person
   }
 
@@ -25,91 +30,96 @@ class UserService implements UserDetailsService {
       firstName: firstName,
       lastName: lastName,
       eMail: email,
-      password: password,
+      password: password,        // encoded in Person.beforeInsert
       mobileNumber: mobileNumber,
       enabled: true
     )
 
-    if (person.save(flush: true)) {
-      // Assign default role (e.g., USER)
-      PersonType userRole = PersonType.findByPersonTypeName('ROLE_USER') ?:
-        new PersonType(personTypeName: 'ROLE_USER').save(flush: true)
+    // Attach the default role before the first save so everything persists in one go
+    person.addToPersonTypes(findOrCreateRole(DEFAULT_ROLE))
 
-      new PersonPersonType(person: person, personType: userRole).save(flush: true)
+    if (person.save(flush: true)) {
       return person
     }
+    log.error("Could not create user ${email}: ${person.errors}")
     return null
   }
 
   boolean addRoleToUser(Person person, String roleName) {
-    PersonType role = PersonType.findByPersonTypeName(roleName)
-    if (!role) {
-      role = new PersonType(personTypeName: roleName).save(flush: true)
+    PersonType role = findOrCreateRole(roleName)
+    if (person.personTypes?.contains(role)) {
+      return false
     }
+    person.addToPersonTypes(role)
+    person.save(flush: true, failOnError: true)
+    return true
+  }
 
-    // Check if user already has this role
-    PersonPersonType existingRole = PersonPersonType.findByPersonAndPersonType(person, role)
-    if (!existingRole) {
-      new PersonPersonType(person: person, personType: role).save(flush: true)
+  boolean removeRoleFromUser(Person person, String roleName) {
+    PersonType role = PersonType.findByPersonTypeName(roleName)
+    if (role && person.personTypes?.contains(role)) {
+      person.removeFromPersonTypes(role)
+      person.save(flush: true, failOnError: true)
       return true
     }
     return false
   }
 
-  boolean removeRoleFromUser(Person person, String roleName) {
-    PersonType role = PersonType.findByPersonTypeName(roleName)
-    if (role) {
-      PersonPersonType userRole = PersonPersonType.findByPersonAndPersonType(person, role)
-      if (userRole) {
-        userRole.delete(flush: true)
-        return true
-      }
-    }
-    return false
-  }
-
   List<String> getUserRoles(Person person) {
-    return PersonPersonType.findAllByPerson(person).collect { it.personType.personTypeName }
+    return person.personTypes.collect { it.personTypeName } as List<String>
   }
 
-
+  /**
+   * Find or create a user for an OAuth2 login.
+   * ASSUMPTIONS (adjust if your OAuthID differs): OAuthID has String provider, String uid
+   * and a Person property named "person".
+   */
   UserDetails loadUserByOAuth2(String provider, String uid, Map attributes) {
-    // Find or create user based on OAuth provider and UID
-    def oauthId = OAuthID.findByProviderAndUid(provider, uid)
-    Person user
+    OAuthID oauthId = OAuthID.findWhere(provider: provider, uid: uid)
+    Person user = oauthId?.person
 
-    if (oauthId) {
-      user = oauthId.user
-    } else {
-      // Create new user
-      user = new Person(
-        username: attributes.email ?: "${provider}-${uid}",
-        password: UUID.randomUUID().toString() // Random password for OAuth users
-      )
+    if (!user) {
+      String email = (attributes?.email ?: "${provider}-${uid}@oauth.local") as String
+      user = Person.findWhere(eMail: email)   // link to an existing account with the same email
 
-      if (!user.save(flush: true)) {
-        log.error("Couldn't save user: ${user.errors}")
-        return null
+      if (!user) {
+        String fullName = (attributes?.name ?: '') as String
+        String first = (attributes?.given_name ?: fullName.tokenize(' ')?.getAt(0) ?: provider) as String
+        String last = (attributes?.family_name ?: (fullName.tokenize(' ').size() > 1 ? fullName.tokenize(' ').drop(1).join(' ') : null) ?: 'User') as String
+
+        user = new Person(
+          firstName: first,
+          lastName: last,
+          eMail: email,
+          password: UUID.randomUUID().toString(),   // random password for OAuth-only users
+          enabled: true
+        )
+        user.addToPersonTypes(findOrCreateRole(DEFAULT_ROLE))
+
+        if (!user.save(flush: true)) {
+          log.error("Couldn't save user: ${user.errors}")
+          return null
+        }
       }
 
-      oauthId = new OAuthID(
-        provider: provider,
-        uid: uid,
-        user: user
-      )
-
+      oauthId = new OAuthID(provider: provider, uid: uid, person: user)
       if (!oauthId.save(flush: true)) {
         log.error("Couldn't save OAuthID: ${oauthId.errors}")
         return null
       }
     }
 
-    // Grant default roles if needed
-    if (!user.authorities) {
-      def role = // assign default role
-        UserRole.create(user, role, true)
+    // Make sure the user has at least the default role
+    if (!user.personTypes) {
+      user.addToPersonTypes(findOrCreateRole(DEFAULT_ROLE))
+      user.save(flush: true, failOnError: true)
     }
 
-    return loadUserByUsername(user.username)
+    return loadUserByUsername(user.eMail)
+  }
+
+  private PersonType findOrCreateRole(String roleName) {
+    PersonType.findByPersonTypeName(roleName) ?:
+      new PersonType(personTypeName: roleName).save(flush: true, failOnError: true)
   }
 }

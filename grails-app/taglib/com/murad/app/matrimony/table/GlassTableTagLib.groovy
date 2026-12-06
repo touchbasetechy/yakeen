@@ -10,6 +10,20 @@ import org.springframework.http.HttpStatus
  * Namespace : glass
  *
  * CHANGES in this version
+ *   - NEW attr hasBorder (default TRUE). true shows the table's glass border and shadow; false
+ *     strictly removes every border and shadow of the table: the outer wrapper border + glow
+ *     shadow, the top accent line, the header underline, row dividers and the footer line.
+ *     Accepts true / false as a String or a real Boolean, e.g. hasBorder="false" or
+ *     hasBorder="${showBorder}".
+ *   - NEW flexible `data` input. The attribute now accepts:
+ *         * a List / array / Iterable of Maps (or beans)
+ *         * a single Map (rendered as one row)
+ *         * the printed Groovy form  "[[id:197, first_name:Karthik, ...], [id:199, ...]]"
+ *         * a JSON array string      '[{"id":197,"first_name":"Karthik"}]'
+ *     Field lookup is tolerant of naming style: fields="firstName" finds first_name and
+ *     fields="first_name" finds firstName.
+ *     BigDecimal cells are printed without trailing zeros (25.00 -> 25) so first-load rows match
+ *     rows appended later from JSON (infinite scroll).
  *   - Loading indicator removed (no dimmed table during header reloads, no gtLoading flag).
  *   - NEW attr isRowClickAjax (default TRUE):
  *         true  -> a row click makes the AJAX fetch call (JSON in / JSON out, status icons + alerts,
@@ -58,6 +72,7 @@ import org.springframework.http.HttpStatus
  *  <glass:table
  *      cols             = "Col1, Col2, …"      REQUIRED — comma-separated headers
  *      [id] [caption] [captionStyle] [searchable] [rowCount] [emptyText]
+ [hasBorder       = "true"]               true | false - false removes ALL table borders + shadows
  *
  *      [emptyTableBody]                         Raw HTML shown INSTEAD of the default "no records" block
  *                                               when the table has zero rows (no data, invalid data,
@@ -112,6 +127,8 @@ import org.springframework.http.HttpStatus
  *
  *      ── First-load data ───────────────────────────────────────────────────
  *      [data] [fields] [idField="id"] [badgeText] [badgeVariant] [badgeDot]
+ *      data   : List<Map> | Map | printed "[[k:v, ...], ...]" string | JSON array string
+ *      fields : comma-separated keys, e.g. "id,first_name,last_name,age"
  *
  *      ── Row click ─────────────────────────────────────────────────────────
  *      [rowController] [rowAction]              slot-aware endpoint
@@ -233,12 +250,108 @@ class GlassTableTagLib {
 
   // ── First-load data rows ─────────────────────────────────────────────────
 
+  /**
+   * Normalises every supported "data" shape to a Collection of rows:
+   *   List / Object[] / Iterable of Map or bean, a single Map (one row),
+   *   a Groovy toString() string  "[[id:1, name:x], [id:2, name:y]]",
+   *   or a JSON array string      '[{"id":1,"name":"x"}]'.
+   * Returns null when the shape is not supported.
+   */
+  protected static Collection normalizeData(Object data) {
+    if (data == null) {
+      return null
+    }
+    if (data instanceof Map) {
+      return [data]
+    }
+    if (data instanceof Collection) {
+      return (Collection) data
+    }
+    if (data instanceof Object[]) {
+      return Arrays.asList((Object[]) data)
+    }
+    if (data instanceof Iterable) {
+      return ((Iterable) data).collect()
+    }
+    if (data instanceof CharSequence) {
+      return parseDataString(data.toString())
+    }
+    return null
+  }
+
+  /** Parses the printed List<Map> format (or a JSON array) into a List of Maps. */
+  protected static Collection parseDataString(String text) {
+    String s = text?.trim()
+    if (!s || s == '[]') {
+      return []
+    }
+    try {
+      if (s ==~ /(?s)^\[\s*\{.*/) {                       // JSON array of objects
+        def parsed = new groovy.json.JsonSlurper().parseText(s)
+        return parsed instanceof Collection ? (Collection) parsed : null
+      }
+      // Groovy toString():  [[k:v, k:v], [k:v, k:v]]   (or a single [k:v, k:v])
+      List<Map> rows = []
+      def rowMatcher = (s =~ /\[([^\[\]]*)\]/)
+      while (rowMatcher.find()) {
+        String body = rowMatcher.group(1)
+        if (!body.trim() || body.trim() == ':') {
+          continue
+        }
+        Map row = new LinkedHashMap()
+        // split on commas that are followed by "key:" so values may contain commas
+        body.split(/,\s*(?=[A-Za-z_][\w.]*:)/).each { String pair ->
+          int i = pair.indexOf(':')
+          if (i > 0) {
+            String key = pair.substring(0, i).trim()
+            String val = pair.substring(i + 1).trim()
+            row[key] = (val == 'null') ? null : val
+          }
+        }
+        if (row) {
+          rows << row
+        }
+      }
+      return rows
+    } catch (Exception ignored) {
+      return null
+    }
+  }
+
+  /** Cell text: BigDecimal 25.00 -> "25", 25.50 -> "25.5" (matches what JS shows for JSON numbers). */
+  protected static String cellText(Object v) {
+    if (v == null) {
+      return ''
+    }
+    if (v instanceof BigDecimal) {
+      BigDecimal bd = (BigDecimal) v
+      if (bd.scale() > 0) {
+        bd = bd.stripTrailingZeros()
+      }
+      if (bd.scale() < 0) {
+        bd = bd.setScale(0)
+      }
+      return bd.toPlainString()
+    }
+    return v.toString()
+  }
+
   Object readProp(Object item, String name) {
     if (item == null) {
       return null
     }
     if (item instanceof Map) {
-      return ((Map) item).get(name)
+      Map m = (Map) item
+      if (m.containsKey(name)) {
+        return m.get(name)
+      }
+      // first_name <-> firstName fallbacks
+      String snake = name.replaceAll(/([a-z0-9])([A-Z])/, '$1_$2').toLowerCase()
+      if (m.containsKey(snake)) {
+        return m.get(snake)
+      }
+      String camel = name.replaceAll(/_([a-zA-Z0-9])/) { all, c -> c.toUpperCase() }
+      return m.get(camel)
     }
     if (item instanceof CharSequence || item instanceof Number || item instanceof Boolean) {
       return item
@@ -265,14 +378,9 @@ class GlassTableTagLib {
     if (data == null) {
       return ''
     }
-    Collection items = null
-    if (data instanceof Collection) {
-      items = (Collection) data
-    } else if (data instanceof Object[]) {
-      items = Arrays.asList((Object[]) data)
-    }
+    Collection items = normalizeData(data)
     if (items == null) {
-      return '<!-- glass:table: "data" must be a List -->'
+      return '<!-- glass:table: "data" must be a List of Maps (or its printed / JSON string form) -->'
     }
     List<String> fields = (attrs.fields ?: '').toString().split(',').collect { it.trim() }.findAll { it }
     if (!fields) {
@@ -285,10 +393,9 @@ class GlassTableTagLib {
     StringBuilder sb = new StringBuilder()
     items.each { item ->
       Object id = readProp(item, idField)
-      sb << '<tr ' << rowIdAttr << '="' << (id == null ? '' : id.toString().encodeAsHTML()) << '">'
+      sb << '<tr ' << rowIdAttr << '="' << (id == null ? '' : cellText(id).encodeAsHTML()) << '">'
       fields.each { f ->
-        Object v = readProp(item, f)
-        sb << '<td>' << (v == null ? '' : v.toString().encodeAsHTML()) << '</td>'
+        sb << '<td>' << cellText(readProp(item, f)).encodeAsHTML() << '</td>'
       }
       if (badge) {
         sb << '<td>' << badge << '</td>'
@@ -311,8 +418,11 @@ class GlassTableTagLib {
 
   def tableStyles = { attrs ->
     out << '''<style>
-  /* ── Glass Table — design tokens (bright + crisp) ────────── */
-  :root {
+  /* ── Glass Table — design tokens (bright + crisp) ──────────
+     Declared on .gt-wrapper as well as :root, so a table placed inside another glass
+     component (glass:tabs defines its own --gt-blur / --gt-radius / --gt-text / --gt-accent
+     on .glass-tabs-wrapper) keeps ITS values instead of inheriting the ancestor's. */
+  :root, .gt-wrapper {
     --gt-background:        rgba(58,111,255,0.12);
     --gt-border:    rgba(167,139,250,0.40);
     --gt-shine:     rgba(103,232,249,0.55);
@@ -346,6 +456,29 @@ class GlassTableTagLib {
       0 0  70px   rgba(168,85,247,.22);
     overflow: hidden;
     --bs-table-border-color: transparent;
+  }
+  /* hasBorder="false": NO border and NO shadow anywhere on the table
+     (outer wrapper, <table>, header cells, body cells, footer, top accent line). */
+  .gt-wrapper.gt-no-border {
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+  .gt-wrapper.gt-no-border::before { display: none !important; }
+  .gt-wrapper.gt-no-border .gt-scroll,
+  .gt-wrapper.gt-no-border .gt-table,
+  .gt-wrapper.gt-no-border .gt-table thead,
+  .gt-wrapper.gt-no-border .gt-table tbody,
+  .gt-wrapper.gt-no-border .gt-table tr,
+  .gt-wrapper.gt-no-border .gt-table th,
+  .gt-wrapper.gt-no-border .gt-table td,
+  .gt-wrapper.gt-no-border .gt-table thead tr th,
+  .gt-wrapper.gt-no-border .gt-table tbody td,
+  .gt-wrapper.gt-no-border .gt-table tbody tr:last-child td,
+  .gt-wrapper.gt-no-border .gt-footer {
+    border: none !important;
+    box-shadow: none !important;
+    outline: none !important;
   }
   .gt-wrapper::before {
     content: '';
@@ -749,6 +882,11 @@ class GlassTableTagLib {
   .gt-badge-blue    .gt-badge-dot { background:#7cb8ff; box-shadow:0 0 8px rgba(124,184,255,.85); }
   @keyframes gtDotPulse { 0%,100%{opacity:.6;transform:scale(1)} 50%{opacity:1;transform:scale(1.5)} }
   .gt-wrapper .gt-actions { display: inline-flex; align-items: center; gap: 6px; }
+
+  /* ── Inside glass:tabs: let the table's glow / shadow show and drop the pane padding ── */
+  .glass-tabs-wrapper .glass-content:has(.gt-wrapper) { overflow: visible; }
+  .glass-tabs-wrapper .glass-pane:has(.gt-wrapper)    { padding: 0; }
+  .glass-tabs-wrapper .glass-pane > .gt-wrapper       { margin: 0; }
   @keyframes gtRowIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:translateY(0)} }
   </style>'''
   }
@@ -768,6 +906,8 @@ class GlassTableTagLib {
     def searchable = attrs.searchable?.toString() != 'false'
     def showCount = attrs.rowCount?.toString() != 'false'
     def emptyText = attrs.emptyText ?: 'No records found'
+    // hasBorder (default true): false hides the outer table border
+    boolean hasBorder = attrs.hasBorder?.toString()?.trim()?.toLowerCase() != 'false'
     // Custom HTML shown instead of the default empty block when the table has zero rows
     String emptyTableBody = attrs.emptyTableBody?.toString()?.trim() ?: ''
     boolean hasEmptyBody = emptyTableBody as boolean
@@ -885,7 +1025,7 @@ class GlassTableTagLib {
       }
     }
 
-    out << '<div class="gt-wrapper">'
+    out << '<div class="gt-wrapper' + (hasBorder ? '' : ' gt-no-border') + '">'
 
     if (caption || searchable || homeUrl || backUrl) {
       out << '<div class="gt-toolbar">'

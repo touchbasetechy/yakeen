@@ -34,10 +34,14 @@ class Person implements UserDetails, Serializable, GormEntity<Person> {
   static hasOne = [personDetails: PersonDetails, spouseDetails: SpouseDetails, familyDetails: FamilyDetails, spouseFamilyDetails: SpouseFamilyDetails, policies: Policy, additionalSpouseDetails: AdditionalSpouseDetails]
   static hasMany = [personTypes: PersonType, messages: Message, contactDetails: ContactDetails, educationDetails: EducationDetails, professionDetails: ProfessionalDetails, address: Address, hobbies: Hobby, sentInterests: Interest, receivedInterests: Interest, oAuthIDs: OAuthID]
 
-  // TODO: sentInterests / receivedInterests both point to Interest, so they also need
-  // entries here, e.g. sentInterests: "sender", receivedInterests: "receiver"
-  // (use the actual property names from your Interest class).
-  static mappedBy = [hobbies: "persons"]
+  // sentInterests / receivedInterests both point to Interest, so each needs a mappedBy entry.
+  // ASSUMPTION: Interest has properties "sender" and "receiver" (both Person).
+  // If yours are named differently, change the two values below.
+  static mappedBy = [
+    hobbies          : "persons",
+    sentInterests    : "sender",
+    receivedInterests: "receiver"
+  ]
 
   static mapping = {
     table name: "person"

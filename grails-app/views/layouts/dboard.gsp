@@ -83,7 +83,7 @@
 </header>
 
 <g:layoutBody/>
-<glass:simplefooter companyName="Murad Matrimony"/>
+<glass:simplefooter companyName="${grailsApplication.metadata.getApplicationName()}"/>
 <!-- SockJS -->
 <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
 <!-- STOMP.js -->

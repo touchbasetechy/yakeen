@@ -7,38 +7,121 @@ import groovy.util.logging.Slf4j
 import javax.sql.DataSource
 
 @Slf4j
-@Transactional
+@Transactional(readOnly = true)
 class SearchService {
 
   private static final String DOESNT_MATTER = "Doesn't Matter"
+  private static final int DEFAULT_MIN_AGE = 18
+  private static final int DEFAULT_MAX_AGE = 100
+  private static final int MAX_RESULTS = 200
+
+  /**
+   * Spouse-preference key -> column on person_details (alias pd).
+   * These are the ONLY preference columns that exist on person_details today
+   * (dob, age, gender, religion, caste, smoking_habit, drinking_habit).
+   */
+  private static final Map<String, String> PERSON_DETAILS_FILTERS = [
+    religion    : 'pd.religion',
+    caste       : 'pd.caste',
+    smokingHabit: 'pd.smoking_habit'
+//    drinkingHabit: 'pd.drinking_habit'
+  ]
+
+  /**
+   * Preferences that belong to other tables (family / education / professional
+   * details). They are not part of person_details, so they cannot be matched by
+   * this query yet. When one is filled in we tell the caller instead of
+   * silently dropping it. Height / weight sliders are left out on purpose:
+   * they usually carry default values and would trigger the warning every time.
+   */
+  private static final List<String> FAMILY_KEYS = [
+    'maritalStatus', 'children', 'childrenStatus',
+    'familyStatus', 'familyType', 'familyValues', 'disabilities'
+  ]
+  private static final List<String> ADDITIONAL_KEYS = [
+    'education', 'profession', 'salary', 'salaryFor', 'workLocation', 'workingCountry'
+  ]
 
   DataSource dataSource
 
-  def search(Map params) {
-    // Early validation
-    if (!params) {
-      log.warn "Search called with null/empty params"
-      return []
+  /**
+   * @return [success: boolean, results: List<Map>, warnings: List<String>, errors: List<String>]
+   */
+  Map search(Map spouseDetails, Map spouseFamilyPreferences, Map additionalSpouseDetails, Person person) {
+    if (!person) {
+      log.warn "Search called without a person"
+      return failure("We couldn't identify you. Please sign in again.")
     }
 
-    def criteria = buildSearchCriteria(params)
+    spouseDetails = spouseDetails ?: [:]
+    spouseFamilyPreferences = spouseFamilyPreferences ?: [:]
+    additionalSpouseDetails = additionalSpouseDetails ?: [:]
 
-    if (!criteria.isValid) {
-      log.warn "Invalid search criteria: ${criteria.errors}"
-      return []
+    // Age range
+    Integer minAge = parseAge(spouseDetails.minAge, DEFAULT_MIN_AGE)
+    Integer maxAge = parseAge(spouseDetails.maxAge, DEFAULT_MAX_AGE)
+    if (minAge > maxAge) {
+      return failure("Minimum age can't be greater than maximum age.")
     }
 
-    def sql = new Sql(dataSource)
+    // Look for the opposite gender of the searcher; fall back to the radio the user picked
+    PersonDetails personDetails = PersonDetails.findByPerson(person)
+    String ownGender = personDetails.gender
+    String wantedGender = oppositeGender(ownGender) ?: cleanString(spouseDetails.gender)
 
+    // Clauses and bind values are built together so they can never get out of step
+    List<String> where = []
+    List<Object> params = []
+
+    where << 'p.id <> ?'
+    params << person.id
+
+    where << 'p.enabled = true'
+
+    where << 'pd.age BETWEEN ? AND ?'
+    params << minAge
+    params << maxAge
+
+//    if (wantedGender) {
+//      where << 'LOWER(pd.gender) = ?'
+//      params << wantedGender.toLowerCase()
+//    }
+
+//    PERSON_DETAILS_FILTERS.each { String key, String column ->
+//      String value = textValue(spouseDetails, key)
+//      if (value) {
+//        where << "${column} = ?".toString()
+//        params << value
+//      }
+//    }
+
+    String query = """
+      SELECT
+          p.id,
+          p.first_name,
+          p.last_name,
+          p.e_mail,
+          pd.age,
+          pd.gender,
+          pd.religion,
+          pd.caste,
+          pd.smoking_habit,
+          pd.drinking_habit
+      FROM person p
+      INNER JOIN person_details pd ON pd.person_id = p.id
+      WHERE ${where.join(' AND ')}
+      ORDER BY p.id
+      LIMIT ${MAX_RESULTS}
+    """.stripIndent().toString()
+
+    log.debug "Executing search query: ${query}"
+    log.debug "Executing search query with params: ${params}"
+
+    Sql sql = new Sql(dataSource)
     try {
-      def query = buildQuery(criteria)
-      def queryParams = buildQueryParams(criteria)
-
-      log.debug "Executing with search query: ${query}"
-      log.debug "Executing search query with params: ${queryParams}"
-
-      return sql.rows(query, queryParams)
-
+      // Plain, serializable maps so the list can live in the HTTP session
+      List<Map> rows = sql.rows(query, params).collect { new LinkedHashMap<String, Object>(it as Map) }
+      return [success: true, results: rows, warnings: ignoredPreferenceWarnings(spouseFamilyPreferences, additionalSpouseDetails), errors: []]
     } catch (Exception e) {
       log.error "Error executing search query", e
       throw e
@@ -47,294 +130,55 @@ class SearchService {
     }
   }
 
-  private Map buildSearchCriteria(Map params) {
-    def criteria = [
-      isValid: true,
-      errors : []
-    ]
+  // ── helpers ────────────────────────────────────────────────────────────
 
-    // Parse and validate age range
-    criteria.minAge = parseAge(params.minAge, 18) // Default min age 18
-    criteria.maxAge = parseAge(params.maxAge, 100) // Default max age 100
+  private static Map failure(String message) {
+    [success: false, results: [], warnings: [], errors: [message]]
+  }
 
-    if (criteria.minAge > criteria.maxAge) {
-      criteria.isValid = false
-      criteria.errors << "minAge cannot be greater than maxAge"
-    }
-
-    // Validate required fields
-    Person person = Person.get(request.getAttribute("currentUser") as Long)
-    if (person?.personDetails?.gender == "Female") {
-      criteria.gender = "Male"
-    } else if (person?.personDetails?.gender == "Male") {
-      {
-        criteria.gender = "Female"
-      }
-
-      // "Doesn't Matter" (or blank) means no filter on that field
-      criteria.religion = filterableValue(params.religion)
-      criteria.caste = filterableValue(params.caste)
-      criteria.smokingHabit = filterableValue(params.smokingHabit)
-      criteria.drinkingHabit = filterableValue(params.drinkingHabit)
-      criteria.maritalStatus = filterableValue(params.maritalStatus)
-      criteria.children = filterableValue(params.children)
-      criteria.childrenStatus = filterableValue(params.childrenStatus)
-      criteria.height = filterableValue(params.height)
-      criteria.weight = filterableValue(params.weight)
-      criteria.familyStatus = filterableValue(params.familyStatus)
-      criteria.familyType = filterableValue(params.familyType)
-      criteria.familyValues = filterableValue(params.familyValues)
-      criteria.disabilities = filterableValue(params.disabilities)
-      criteria.education = filterableValue(params.education)
-      criteria.profession = filterableValue(params.profession)
-      criteria.salary = parseSalary(filterableValue(params.salary))
-      criteria.salaryFor = filterableValue(params.salaryFor)
-      criteria.workLocation = filterableValue(params.workLocation)
-      criteria.workingCountry = filterableValue(params.workingCountry)
-
-      return criteria
+  private static String oppositeGender(String gender) {
+    switch (gender?.trim()?.toLowerCase()) {
+      case 'male': return 'female'
+      case 'female': return 'male'
+      default: return null
     }
   }
-  /**
-   * Normalizes a raw form value to a query-ready filter value, or null when
-   * the field shouldn't be filtered on (blank / "Doesn't Matter"). Centralizing
-   * this check keeps buildQuery()'s placeholders and buildQueryParams()'s
-   * bind values in lockstep — previously each method applied a different
-   * truthiness check for smokingHabit/drinkingHabit, so picking "Doesn't
-   * Matter" added a `?` placeholder in the query without a matching bound
-   * param, misaligning every param after it.
-   */
-  private String filterableValue(def value) {
-    (value && value != DOESNT_MATTER) ? value as String : null
+
+  private List<String> ignoredPreferenceWarnings(Map family, Map additional) {
+    List<String> warnings = []
+    if (FAMILY_KEYS.any { textValue(family, it) }) {
+      warnings << "Family preferences are saved, but they don't filter the results yet."
+    }
+    if (ADDITIONAL_KEYS.any { textValue(additional, it) }) {
+      warnings << "Education and work preferences are saved, but they don't filter the results yet."
+    }
+    return warnings
   }
 
   /**
-   * Parses a formatted salary value (e.g. "1,200,000") into a plain Long for
-   * numeric comparison. Returns null (no filter) when blank or unparseable —
-   * "Salary" is treated as a minimum threshold (>=), not an exact match, so
-   * it must bind as a number, not a string.
+   * JSON null arrives as JSONObject.NULL (a truthy object whose toString() is
+   * "null"), so a plain Groovy truth check isn't enough.
    */
-  private Long parseSalary(String salaryParam) {
-    if (!salaryParam) return null
+  private static String cleanString(def value) {
+    if (value == null) return null
+    String text = value.toString().trim()
+    (text && text != 'null') ? text : null
+  }
 
+  /** Null when blank, JSON null or "Doesn't Matter" (= don't filter on this field). */
+  private static String textValue(Map source, String key) {
+    String text = cleanString(source?.get(key))
+    (text && text != DOESNT_MATTER) ? text : null
+  }
+
+  private static Integer parseAge(def raw, Integer fallback) {
+    String text = cleanString(raw)
+    if (!text) return fallback
     try {
-      return salaryParam.replaceAll(/[^0-9]/, '').toLong()
-    } catch (NumberFormatException e) {
-      log.warn "Invalid salary parameter: ${salaryParam}, ignoring salary filter"
-      return null
+      return new BigDecimal(text).intValue()
+    } catch (NumberFormatException ignored) {
+      log.warn "Invalid age parameter: ${raw}, using default: ${fallback}"
+      return fallback
     }
-  }
-
-  private Integer parseAge(def ageParam, Integer defaultValue) {
-    if (!ageParam || (ageParam instanceof String && ageParam.isEmpty())) {
-      return defaultValue
-    }
-
-    try {
-      return ageParam.toInteger()
-    } catch (NumberFormatException e) {
-      log.warn "Invalid age parameter: ${ageParam}, using default: ${defaultValue}"
-      return defaultValue
-    }
-  }
-
-  private String buildQuery(Map criteria) {
-    def whereClauses = []
-
-    whereClauses << "pd.gender = ?"
-    whereClauses << "pd.age BETWEEN ? AND ?"
-
-    if (criteria.religion) {
-      whereClauses << "pd.religion = ?"
-    }
-
-    if (criteria.caste) {
-      whereClauses << "pd.caste = ?"
-    }
-
-    if (criteria.smokingHabit) {
-      whereClauses << "pd.smoking_habit = ?"
-    }
-
-    if (criteria.drinkingHabit) {
-      whereClauses << "pd.drinking_habit = ?"
-    }
-
-    if (criteria.maritalStatus) {
-      whereClauses << "pd.marital_status = ?"
-    }
-
-    if (criteria.children) {
-      whereClauses << "pd.children = ?"
-    }
-
-    if (criteria.childrenStatus) {
-      whereClauses << "pd.children_status = ?"
-    }
-
-    if (criteria.height) {
-      whereClauses << "pd.height = ?"
-    }
-
-    if (criteria.weight) {
-      whereClauses << "pd.weight = ?"
-    }
-
-    if (criteria.familyStatus) {
-      whereClauses << "pd.family_status = ?"
-    }
-
-    if (criteria.familyType) {
-      whereClauses << "pd.family_type = ?"
-    }
-
-    if (criteria.familyValues) {
-      whereClauses << "pd.family_values = ?"
-    }
-
-    if (criteria.disabilities) {
-      whereClauses << "pd.disabilities = ?"
-    }
-
-    if (criteria.education) {
-      whereClauses << "pd.education = ?"
-    }
-
-    if (criteria.profession) {
-      whereClauses << "pd.profession = ?"
-    }
-
-    if (criteria.salary) {
-      whereClauses << "pd.salary >= ?"
-    }
-
-    if (criteria.salaryFor) {
-      whereClauses << "pd.salary_for = ?"
-    }
-
-    if (criteria.workLocation) {
-      whereClauses << "pd.work_location = ?"
-    }
-
-    if (criteria.workingCountry) {
-      whereClauses << "pd.working_country = ?"
-    }
-
-    return """
-            SELECT
-                p.id,
-                p.first_name,
-                p.last_name,
-                p.e_mail,
-                pd.gender,
-                pd.religion,
-                pd.caste,
-                pd.smoking_habit,
-                pd.drinking_habit,
-                pd.marital_status,
-                pd.children,
-                pd.children_status,
-                pd.height,
-                pd.weight,
-                pd.family_status,
-                pd.family_type,
-                pd.family_values,
-                pd.disabilities,
-                pd.education,
-                pd.profession,
-                pd.salary,
-                pd.salary_for,
-                pd.work_location,
-                pd.working_country
-            FROM person p
-            INNER JOIN person_details pd ON p.id = pd.person_id
-            WHERE ${whereClauses.join(' AND ')}
-        """.stripIndent()
-  }
-
-  private List buildQueryParams(Map criteria) {
-    def params = [
-      criteria.gender,
-      criteria.minAge,
-      criteria.maxAge
-    ]
-
-    if (criteria.religion) {
-      params << criteria.religion
-    }
-
-    if (criteria.caste) {
-      params << criteria.caste
-    }
-
-    if (criteria.smokingHabit) {
-      params << criteria.smokingHabit
-    }
-
-    if (criteria.drinkingHabit) {
-      params << criteria.drinkingHabit
-    }
-
-    if (criteria.maritalStatus) {
-      params << criteria.maritalStatus
-    }
-
-    if (criteria.children) {
-      params << criteria.children
-    }
-
-    if (criteria.childrenStatus) {
-      params << criteria.childrenStatus
-    }
-
-    if (criteria.height) {
-      params << criteria.height
-    }
-
-    if (criteria.weight) {
-      params << criteria.weight
-    }
-
-    if (criteria.familyStatus) {
-      params << criteria.familyStatus
-    }
-
-    if (criteria.familyType) {
-      params << criteria.familyType
-    }
-
-    if (criteria.familyValues) {
-      params << criteria.familyValues
-    }
-
-    if (criteria.disabilities) {
-      params << criteria.disabilities
-    }
-
-    if (criteria.education) {
-      params << criteria.education
-    }
-
-    if (criteria.profession) {
-      params << criteria.profession
-    }
-
-    if (criteria.salary) {
-      params << criteria.salary
-    }
-
-    if (criteria.salaryFor) {
-      params << criteria.salaryFor
-    }
-
-    if (criteria.workLocation) {
-      params << criteria.workLocation
-    }
-
-    if (criteria.workingCountry) {
-      params << criteria.workingCountry
-    }
-
-    return params
   }
 }

@@ -1,170 +1,115 @@
 <!doctype html>
 <html>
 <head>
-  <meta name="layout" content="main"/>
+  <meta name="layout" content="profile"/>
+  <style>
+  .wrap {
+    max-width: 760px;
+    margin: 0 auto
+  }
+  </style>
 </head>
 
 <body>
-<content tag="nav">
-  <ul class="d-flex justify-content-end">
-    <li><a href="${createLink(controller: 'profile', action: 'index')}">Profile</a></li>
-    <li><a href="${createLink(controller: 'search', action: 'index')}">Search</a></li>
-    <li><a href="${createLink(controller: 'signIn', action: 'logOut')}">Sign Out</a></li>
-  </ul>
-</content>
+<div class="wrap">
+  <glass:simpleTable
+    cols="Name, E-Mail, Age, Religion, Smoking Habit, Drinking Habit"
+    fields="Name, EMail, Age, Religion, SmokingHabit, DrinkingHabit"
+    badgeFields="Age"
+    badgeColors="Not Available:danger"
+    data="${personalData}"
+    searchable="false"
+    isHeaderVertical="true"
+    backAction="searchResults"
+    backController="Search"
+    backIcon="fas fa-chevron-left"
+    homeAction="index"
+    homeController="DBoard"
+    homeIcon="fas fa-home"
+    caption="Personal Details"
+    rowCount="false">
+  </glass:simpleTable>
 
-<div id="content" role="main">
-  <div class="container">
-    <a href="${createLink(controller: 'search', action: 'search')}" class="same-line"><i
-      class="fas fa-chevron-left embossed-link" aria-hidden="true"></i></a>
+  <g:if test="${familyData}">
+    <glass:simpleTable
+      cols="Marital Status, Children, Family Status, Family Type, Family Values, Disabilities, Height, Weight"
+      fields="MaritalStatus, Children, FamilyStatus, FamilyType, FamilyValues, Disabilities, Height, Weight"
+      data="${familyData}"
+      searchable="false"
+      isHeaderVertical="true"
+      caption="Family Details"
+      marginTop="1.2rem"
+      rowCount="false">
+    </glass:simpleTable>
+  </g:if>
+  <g:else>
+    <glass:noData caption="Family Details"/>
+  </g:else>
 
-    <h1 class="same-line">Spouse Profile</h1>
-    <section class="row colset-2-its">
-      <table>
-        <thead>
-        <tr>
-          Personal Details
-        </tr>
-        </thead>
-        <tbody>
-        <tr>
-          <td>Name</td>
-          <td>${spouse?.firstName}&nbsp;${spouse?.lastName}</td>
-        </tr>
-        <tr>
-          <td>Date of Birth</td>
-          <td>${spouse?.personDetails?.dob}</td>
-        </tr>
-        <tr>
-          <td>Gender</td>
-          <g:if test="${spouse?.personDetails?.gender == 0}">
-            <td>Male</td>
+  <g:if test="${contactData}">
+    <glass:simpleTable
+      cols="Country, Mobile, E-Mail, Primary"
+      fields="Country, Mobile, EMail, Primary"
+      data="${contactData}"
+      searchable="false"
+      caption="Contact Details">
+    </glass:simpleTable>
+  </g:if>
+  <g:else>
+    <glass:noData caption="Contact Details"/>
+  </g:else>
 
-          </g:if>
-          <g:if test="${spouse?.personDetails?.gender == 1}">
-            <td>Female</td>
-          </g:if>
+  <g:if test="${educationData}">
+    <glass:simpleTable
+      cols="Course, Institution, Institution Location, University, University Location, Highest"
+      fields="Name, Institution, InstitutionLocation, University, UniversityLocation, Highest"
+      data="${educationData}"
+      searchable="false"
+      caption="Education Details">
+    </glass:simpleTable>
+  </g:if>
+  <g:else>
+    <glass:noData caption="Education Details"/>
+  </g:else>
 
-        </tr>
-        <tr>
-          <td>EMail</td>
-          <td>${spouse.eMail}</td>
-        </tr>
-        <tr>
-          <td>Mobile</td>
-          <td>xxxxx</td>
-        </tr>
-        <tr>
-          <td>Religion</td>
-          <td>${spouse?.personDetails?.religion}</td>
-        </tr>
-        <tr>
-          <td>Caste</td>
-          <td>${spouse?.personDetails?.caste}</td>
-        </tr>
-        <tr>
-          <td>Smoking Habit</td>
-          <g:if test="${spouse?.personDetails?.smokingHabit == 0}">
-            <td>Non Smoker</td>
-          </g:if>
-          <g:if test="${spouse?.personDetails?.smokingHabit == 1}">
-            <td>Social Smoker</td>
-          </g:if>
-          <g:if test="${spouse?.personDetails?.smokingHabit == 2}">
-            <td>Normal Smoker</td>
-          </g:if>
-          <g:if test="${spouse?.personDetails?.smokingHabit == 3}">
-            <td>Chain Smoker</td>
-          </g:if>
+  <g:if test="${professionData}">
+    <glass:simpleTable
+      cols="Designation, Organisation, Location, Category, Current, Country, Salary"
+      fields="Designation, Organisation, Location, Category, Current, Country, Salary"
+      data="${professionData}"
+      searchable="false"
+      caption="Profession Details">
+    </glass:simpleTable>
+  </g:if>
+  <g:else>
+    <glass:noData caption="Profession Details"/>
+  </g:else>
 
-        </tr>
-        <tr>
-          <td>Drinking Habit</td>
-          <g:if test="${spouse?.personDetails?.drinkingHabit == 0}">
-            <td>Non Alcoholic</td>
-          </g:if>
-          <g:if test="${spouse?.personDetails?.drinkingHabit == 1}">
-            <td>Social Drinker</td>
-          </g:if>
-          <g:if test="${spouse?.personDetails?.drinkingHabit == 2}">
-            <td>Normal Drinker</td>
-          </g:if>
-          <g:if test="${spouse?.personDetails?.drinkingHabit == 3}">
-            <td>Alcoholic</td>
-          </g:if>
-        </tr>
-        </tbody>
-      </table>
-    </section>
-    <section class="row colset-2-its">
-      <table>
-        <thead>
-        <tr>
-          Spouse Preferences
-        </tr>
-        </thead>
-        <tbody>
-        <tr>
-          <td>Age (Range)</td>
-          <td>${spouse?.spouseDetails?.minAge} - ${session?.person?.spouseDetails?.maxAge}</td>
-        </tr>
-        <tr>
-          <td>Gender</td>
-          <g:if test="${spouse?.spouseDetails?.gender == 0}">
-            <td>Male</td>
+  <g:if test="${addressData}">
+    <glass:simpleTable
+      cols="Type, Street, City, District, State, Country, Postal Code"
+      fields="Type, Street, City, District, State, Country, PostalCode"
+      data="${addressData}"
+      searchable="false"
+      caption="Addresses">
+    </glass:simpleTable>
+  </g:if>
+  <g:else>
+    <glass:noData caption="Address Details"/>
+  </g:else>
 
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.gender == 1}">
-            <td>Female</td>
-          </g:if>
-        </tr>
-        <tr>
-          <td>Religion</td>
-          <td>${spouse?.personDetails?.religion}</td>
-        </tr>
-        <tr>
-          <td>Caste</td>
-          <td>${spouse?.personDetails?.caste}</td>
-        </tr>
-        <tr>
-          <td>Smoking Habit</td>
-          <g:if test="${spouse?.spouseDetails?.smokingHabit == 0}">
-            <td>Non Smoker</td>
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.smokingHabit == 1}">
-            <td>Social Smoker</td>
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.smokingHabit == 2}">
-            <td>Normal Smoker</td>
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.smokingHabit == 3}">
-            <td>Chain Smoker</td>
-          </g:if>
-
-        </tr>
-        <tr>
-          <td>Drinking Habit</td>
-          <g:if test="${spouse?.spouseDetails?.drinkingHabit == 0}">
-            <td>Non Alcoholic</td>
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.drinkingHabit == 1}">
-            <td>Social Drinker</td>
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.drinkingHabit == 2}">
-            <td>Normal Drinker</td>
-          </g:if>
-          <g:if test="${spouse?.spouseDetails?.drinkingHabit == 3}">
-            <td>Alcoholic</td>
-          </g:if>
-        </tr>
-        </tbody>
-      </table>
-    </section>
-    <section class="row colset-2-its">
-      <h4>Hobbies</h4>
-    </section>
-  </div>
+  <g:if test="${hobbyData}">
+    <glass:simpleTable
+      cols="Hobby"
+      fields="Hobby"
+      data="${hobbyData}"
+      searchable="false"
+      caption="Hobbies">
+    </glass:simpleTable>
+  </g:if>
+  <g:else>
+    <glass:noData caption="Hobbies"/>
+  </g:else>
 </div>
-
 </body>
 </html>

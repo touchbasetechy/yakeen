@@ -28,25 +28,6 @@
   *, *::before, *::after {
     box-sizing: border-box;
   }
-
-  /*body {*/
-  /*  min-height: 100vh;*/
-  /*  margin: 0;*/
-  /*  font-family: 'DM Sans', sans-serif;*/
-  /*  background: ;*/
-  /*background: radial-gradient(ellipse at 15% 25%, #3a6fff 0%, transparent 55%),*/
-  /*radial-gradient(ellipse at 85% 10%, #a855f7 0%, transparent 50%),*/
-  /*radial-gradient(ellipse at 70% 80%, #06b6d4 0%, transparent 55%),*/
-  /*radial-gradient(ellipse at 10% 85%, #ec4899 0%, transparent 45%),*/
-  /*#0d1230;*/
-  /*  display: flex;*/
-  /*  flex-direction: column;*/
-  /*  align-items: center;*/
-  /*  justify-content: center;*/
-  /*  padding: 48px 20px;*/
-  /*  gap: 28px;*/
-  /*  padding-top: calc(200px + 24px) !important;*/
-  /*}*/
   </style>
 
 </head>
@@ -79,7 +60,7 @@
 </header>
 
 <g:layoutBody/>
-<glass:simplefooter companyName="Murad Matrimony"/>
+<glass:simplefooter companyName="${grailsApplication.metadata.getApplicationName()}"/>
 <asset:javascript src="application.js"/>
 </body>
 </html>

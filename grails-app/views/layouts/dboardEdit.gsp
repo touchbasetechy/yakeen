@@ -52,7 +52,7 @@
 </header>
 
 <g:layoutBody/>
-<glass:simplefooter companyName="Murad Matrimony"/>
+<glass:simplefooter companyName="${grailsApplication.metadata.getApplicationName()}"/>
 <asset:javascript src="application.js"/>
 </body>
 </html>

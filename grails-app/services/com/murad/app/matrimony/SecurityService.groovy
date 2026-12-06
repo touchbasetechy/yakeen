@@ -8,14 +8,20 @@ import org.springframework.security.authentication.LockedException
 @Transactional
 class SecurityService {
 
+  static final String ADMIN_ROLE = 'ROLE_ADMIN'
+
   SpringSecurityService springSecurityService
 
   /**
    * Authenticate user with email and password
    */
   boolean authenticateUser(String email, String password) {
+    if (!email || !password) {
+      return false
+    }
     try {
-      Person person = Person.findByEMail(email)
+      // findWhere avoids the findByEMail property-name resolution quirk for "eMail"
+      Person person = Person.findWhere(eMail: email)
       if (!person) {
         return false
       }
@@ -36,45 +42,52 @@ class SecurityService {
   }
 
   /**
-   * Change user password
+   * Change user password (the new password is encoded in Person.beforeUpdate)
    */
   boolean changePassword(Person person, String oldPassword, String newPassword) {
+    if (!person || !oldPassword || !newPassword) {
+      return false
+    }
     if (!springSecurityService.passwordEncoder.matches(oldPassword, person.password)) {
       return false
     }
 
     person.password = newPassword
-    return person.save(flush: true)
+    return person.save(flush: true) != null
   }
 
   /**
    * Reset password with token
    */
   boolean resetPassword(String token, String newPassword) {
-    Person person = Person.findByPasswordResetToken(token)
+    if (!token || !newPassword) {
+      return false
+    }
+    Person person = Person.findWhere(passwordResetToken: token)
     if (!person) {
       return false
     }
 
     person.password = newPassword
     person.passwordResetToken = null
-    return person.save(flush: true)
+    return person.save(flush: true) != null
   }
 
   /**
    * Generate password reset token
    */
   String generatePasswordResetToken(String email) {
-    Person person = Person.findByEMail(email)
+    if (!email) {
+      return null
+    }
+    Person person = Person.findWhere(eMail: email)
     if (!person) {
       return null
     }
 
     String token = UUID.randomUUID().toString()
     person.passwordResetToken = token
-    person.save(flush: true)
-
-    return token
+    return person.save(flush: true) ? token : null
   }
 
   /**
@@ -87,7 +100,7 @@ class SecurityService {
     }
 
     person.enabled = enabled
-    return person.save(flush: true)
+    return person.save(flush: true) != null
   }
 
   /**
@@ -100,18 +113,25 @@ class SecurityService {
     }
 
     person.accountLocked = locked
-    return person.save(flush: true)
+    return person.save(flush: true) != null
   }
 
   /**
    * Get user statistics
    */
   Map getUserStatistics() {
+    // Count people who have the admin role via the Person.personTypes association
+    int admins = Person.createCriteria().count {
+      personTypes {
+        eq('personTypeName', ADMIN_ROLE)
+      }
+    } as int
+
     return [
       totalUsers : Person.count(),
       activeUsers: Person.countByEnabled(true),
       lockedUsers: Person.countByAccountLocked(true),
-      adminUsers : PersonPersonType.countByPersonType(PersonType.findByPersonTypeName('ROLE_ADMIN'))
+      adminUsers : admins
     ]
   }
 }
