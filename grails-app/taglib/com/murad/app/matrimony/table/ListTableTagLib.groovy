@@ -30,7 +30,15 @@ import grails.gsp.TagLib
  *                                              set is therefore requested at offset 0.
  *                                              keep: the offset is left alone (the removed row still
  *                                              exists server-side in the list being paged).
+ *   rowDelay         90                        ms between the rows of a load-more batch (0 = all at once)
  *   scrollThreshold, bright (default true: extra bright badges / tick)
+ *
+ * Load-more rows look and behave exactly like the first-load rows: every row of a batch gets the
+ * same gtRowIn slide-in, staggered `rowDelay` ms apart (default 90) COUNTED FROM THE START OF THAT
+ * BATCH (row 0 of the batch has no delay, row 1 waits rowDelay ms, ...; capped at 20 steps), so the new
+ * rows appear one after another right away instead of waiting for a delay derived from how many
+ * rows the table already holds. They are also click-bound, sorted and search-filtered like the
+ * rows that were rendered on the server.
  *
  * Refill: when the last row is removed (event gt:empty from glass:table) the next set of rows
  * (e.g. hobbies) is fetched with the same AJAX call used for infinite scroll and appended.
@@ -47,7 +55,7 @@ import grails.gsp.TagLib
  *   - the current header control values are also sent with every load-more request, so the
  *     appended pages match the active filter (the endpoint just has to read them)
  *
- * Client hook: table.gtAppendData(arrayOfItems) appends rows at runtime.
+ * Client hook: table.gtAppendData(arrayOfItems) appends rows at runtime (same animation).
  */
 @TagLib
 @SuppressWarnings(['unused'])
@@ -57,7 +65,7 @@ class ListTableTagLib extends GlassTableTagLib {
 
   private static final List<String> LIST_ONLY_ATTRS = [
     'moreController', 'moreAction', 'moreParams', 'moreMethod',
-    'max', 'offset', 'offsetOnRemove',
+    'max', 'offset', 'offsetOnRemove', 'rowDelay',
     'scrollThreshold', 'bright'
   ]
 
@@ -156,6 +164,7 @@ class ListTableTagLib extends GlassTableTagLib {
     String rowIdAttr = (attrs.rowIdAttr ?: 'data-row-id').toString()
     int max = toInt(attrs.max, 10)
     int threshold = toInt(attrs.scrollThreshold, 200)
+    int rowDelay = Math.max(0, toInt(attrs.rowDelay, 90))
     String offsetJs = (attrs.offset != null && attrs.offset.toString().trim()) ? String.valueOf(toInt(attrs.offset, 0)) : 'null'
     boolean shiftOnRemove = (attrs.offsetOnRemove ?: 'shift').toString() != 'keep'
 
@@ -175,13 +184,13 @@ class ListTableTagLib extends GlassTableTagLib {
     out << '  var MAX         = ' + max + ';'
     out << '  var OFFSET_ATTR = ' + offsetJs + ';'
     out << '  var THRESHOLD   = ' + threshold + ';'
+    out << '  var ROW_DELAY   = ' + rowDelay + ';'
     out << '  var SHIFT_ON_REMOVE = ' + (shiftOnRemove ? 'true' : 'false') + ';'
     out << '''
     var tbl = document.getElementById(TABLE_ID);
     if (!tbl) return;
     var tbody     = tbl.querySelector('tbody');
-    var counter   = tbody.querySelectorAll('tr').length;
-    var offset    = OFFSET_ATTR !== null ? OFFSET_ATTR : counter;
+    var offset    = OFFSET_ATTR !== null ? OFFSET_ATTR : tbody.querySelectorAll('tr').length;
     var loading   = false;
     var exhausted = false;
     var failed    = false;
@@ -198,7 +207,10 @@ class ListTableTagLib extends GlassTableTagLib {
       else if (tbl.gtUpdateState) tbl.gtUpdateState();
     }
 
-    function buildRow(item) {
+    // i = position of the item inside the batch being appended. The slide-in delay is derived from
+    // it (ROW_DELAY ms per row, capped at 20 steps), so every batch animates one row after another
+    // starting immediately.
+    function buildRow(item, i) {
       var tr = document.createElement('tr');
       tr.setAttribute(ID_ATTR, item[ID_FIELD] == null ? '' : item[ID_FIELD]);
       FIELDS.forEach(function (f) {
@@ -211,15 +223,14 @@ class ListTableTagLib extends GlassTableTagLib {
         tdBadge.innerHTML = BADGE;
         tr.appendChild(tdBadge);
       }
-      tr.style.animationDelay = (Math.min(counter, 20) * 45) + 'ms';
-      counter++;
+      tr.style.animationDelay = (Math.min(i, 20) * ROW_DELAY) + 'ms';
       return tr;
     }
 
     // Single entry point for every row that arrives after the first load.
     function appendItems(items) {
-      items.forEach(function (item) {
-        var tr = buildRow(item);
+      items.forEach(function (item, i) {
+        var tr = buildRow(item, i);
         tbody.appendChild(tr);
         if (tbl.gtBindRow) tbl.gtBindRow(tr);
       });
@@ -326,7 +337,6 @@ class ListTableTagLib extends GlassTableTagLib {
     tbl.addEventListener('gt:headerReload', function () {
       loadGen++;
       offset = 0;
-      counter = 0;
       exhausted = false;
       failed = false;
       loading = false;
@@ -336,7 +346,6 @@ class ListTableTagLib extends GlassTableTagLib {
     // Rows were replaced from the header controls: restart paging after them.
     tbl.addEventListener('gt:dataLoaded', function (e) {
       var n = (e.detail && e.detail.items) ? e.detail.items.length : 0;
-      counter = n;
       offset = n;
       exhausted = n < MAX;
       if (!exhausted && isNearBottom()) loadMore();
@@ -344,7 +353,6 @@ class ListTableTagLib extends GlassTableTagLib {
 
     // Every row is gone: fetch the next set (e.g. hobbies) into the table.
     tbl.addEventListener('gt:empty', function () {
-      counter = 0;
       exhausted = false;
       refillAfterEmpty = true;
       loadMore();

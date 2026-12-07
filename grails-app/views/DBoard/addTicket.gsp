@@ -11,6 +11,7 @@
   iconClass="fa-solid fa-chevron-left"
   iconController="DBoard"
   iconAction="listTicketTypeForAdd"
+  iconParams="${[id: params?.id]}"
   titleHtml="true"
   subtitle="Tell us about your issue">
 

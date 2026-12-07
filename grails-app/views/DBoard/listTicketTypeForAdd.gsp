@@ -45,7 +45,7 @@
                    homeController="DBoard"
                    homeIcon="fas fa-home"
                    rowController="DBoard"
-                   rowAction="addTicketForAddTicket"
+                   rowAction="addTicket"
                    rowParams="${[ac: 'an']}"
                    isRowClickAjax="false"
                    moreController="DBoard"

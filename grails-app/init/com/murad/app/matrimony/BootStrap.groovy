@@ -18,7 +18,7 @@ class BootStrap {
     religionService.loadReligionsWithCaste()
     countryCodeService.loadCountryCodes()
     countryCodeService.loadWorldCurrencies()
-    hobbySeedService.seed()
+    // hobbySeedService.seed()
     ticketTypeSeedService.seed()
 //    if (Environment.current == Environment.DEVELOPMENT) {
     Map result = personSeederService.seed()
