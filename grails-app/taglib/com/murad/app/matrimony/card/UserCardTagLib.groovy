@@ -53,6 +53,17 @@ import groovy.util.logging.Slf4j
  *                           altAction="remove" ajax="true"
  *                           active="${person.shortlisted ? true : false}"/>
  *
+ *    <!-- SHOW / REVOKE INTEREST: message modal on "show", custom active colour,
+ *         tooltip swaps between the two states, both calls send ?receiverId=<card person id> -->
+ *    <glass2:userCardButton faIcon="hand" tooltip="Show interest" altTooltip="Revoke interest"
+ *                           controller="interest" action="sendAjax" altAction="withdrawAjax"
+ *                           paramName="receiverId" ajax="true" doneColor="#ff2e7e"
+ *                           messageModal="true" modalTitle="Show interest"
+ *                           modalLabel="Add a message (optional)"
+ *                           modalPlaceholder="Say hello and tell them why you are interested..."
+ *                           modalSubmit="Show interest" modalParam="message" modalMaxLength="500"
+ *                           active="${person.interested ? true : false}"/>
+ *
  *    <!-- ALTERNATING with another controller and its own params -->
  *    <glass2:userCardButton faIcon="bell" tooltip="Follow / unfollow"
  *                           controller="follow" action="start" params="${[source: 'card']}"
@@ -97,22 +108,47 @@ import groovy.util.logging.Slf4j
  *  for ajax="true" buttons (the fetch() call uses the link of that click).
  *  Clicks that are ignored (ajax button still busy) are not counted. An ajax
  *  call that FAILS also does not count: its click is rolled back so the next
- *  click retries the same target.
+ *  click retries the same target. A cancelled message modal does not count
+ *  either.
  *
  * ── ACTIVE / "DONE" (GREEN) STATE ─────────────────────────────────────
- *  The CSS class glass2-user-card-btn--done makes a button green. The green
- *  colour is retained on hover, focus and press.
+ *  The CSS class glass2-user-card-btn--done makes a button green (or the
+ *  colour given by doneColor). The colour is retained on hover, focus and press.
  *
- *  Initial state : active="true" renders the button green on page load.
+ *  Initial state : active="true" renders the button in that state on page load.
  *                  On an alternating button the click counter is pre-set to
  *                  1, so the FIRST click goes to the alternate (undo) target.
  *  After an ajax click:
- *    - non-alternating button : green after any successful call.
- *    - alternating button     : green after a successful ODD click (the
- *                               primary / "activate" action), green removed
+ *    - non-alternating button : done after any successful call.
+ *    - alternating button     : done after a successful ODD click (the
+ *                               primary / "activate" action), done removed
  *                               after a successful EVEN click (the alternate
  *                               / "undo" action).
  *    - failed call            : colour unchanged.
+ *  SERVER OVERRIDE (alternating buttons): when the JSON body of ANY answer
+ *  (success or failure) carries a boolean "active", the button follows it
+ *  instead: active:true = done + next click is the alternate call,
+ *  active:false = normal + next click is the primary call. This re-syncs a
+ *  stale page (e.g. interest already revoked from another tab).
+ *
+ *  doneColor   Any CSS colour (e.g. '#ff2e7e', 'rgb(255,46,126)') used instead
+ *              of green for the done state of THIS button, with a soft glow.
+ *
+ * ── TOOLTIP SWAP (altTooltip) ──────────────────────────────────────────
+ *  On an alternating button, altTooltip is the tooltip of the even-click
+ *  state. A button rendered with active="true" starts with altTooltip; after
+ *  each successful (or server-synced) toggle the tooltip and the aria-label
+ *  (unless ariaLabel was given) switch with the state.
+ *
+ * ── MESSAGE MODAL (messageModal="true", needs ajax="true") ────────────
+ *  Clicking the button on its PRIMARY (odd) click opens ONE shared Bootstrap
+ *  modal (built lazily, appended to <body>, Bootstrap 5 JS must be on the
+ *  page) with a message textarea. The ajax call is made only when the modal's
+ *  submit button is pressed, with the text sent as a form field (modalParam,
+ *  default 'message'; omitted when empty). Cancel / close / Esc / backdrop
+ *  makes NO call and does not count as a click. Even clicks (undo, e.g.
+ *  revoke) go straight to the server with no modal. Ctrl/Cmd+Enter submits.
+ *  If Bootstrap JS is missing, the call is made at once without a message.
  *
  * ── AJAX BUTTONS ──────────────────────────────────────────────────────
  *  Add ajax="true" to a userCardButton to call its URL with fetch() instead of
@@ -180,17 +216,19 @@ import groovy.util.logging.Slf4j
  *  altController  Controller for even clicks (default: the value of controller)
  *  altAction   Action for even clicks (see ALTERNATING CLICKS for the default)
  *  altParams   Map of extra query params for even clicks
- *  active      true = the button is rendered in the green "done" state on page
+ *  active      true = the button is rendered in the "done" state on page
  *              load (e.g. already shortlisted). On alternating buttons the click
  *              counter starts at 1, so the first click is the alternate (undo)
  *              call. (default: false)
+ *  doneColor   CSS colour of the done state for this button (default: green)
  *  tooltip     Tooltip text; also used as the aria-label unless ariaLabel is given
- *  ariaLabel   Accessible name (defaults to tooltip)
+ *  altTooltip  Tooltip of the even-click / active state (alternating buttons)
+ *  ariaLabel   Accessible name (defaults to the current tooltip)
  *  icon        Full icon class string (e.g. 'fa-regular fa-heart')
  *  faIcon      FontAwesome icon name without prefix (e.g. 'heart')
  *  faStyle     FontAwesome style prefix (default: 'fas') - used with faIcon
  *  id          Person id override (default: the enclosing card's id)
- *  paramName   Name of the id query param (default: 'id')
+ *  paramName   Name of the id query param (default: 'id') - used by BOTH targets
  *  target      Link target, e.g. '_blank' (rel="noopener noreferrer" is added); ignored when ajax="true"
  *  class       Extra CSS classes for the button
  *  ajax        true  = BOTH the controller/action call (odd clicks) and the
@@ -199,6 +237,13 @@ import groovy.util.logging.Slf4j
  *              false = BOTH are normal navigations (href followed, 'target' honored).
  *              (default: false). One flag governs both targets.
  *  method      HTTP method for ajax buttons: GET, POST, PUT, PATCH or DELETE (default: 'POST')
+ *  messageModal  true = primary clicks open the message modal first (needs ajax="true")
+ *  modalTitle    Modal heading (default: the tooltip, else 'Add a message')
+ *  modalLabel    Label above the textarea (default: 'Message (optional)')
+ *  modalPlaceholder  Textarea placeholder
+ *  modalSubmit   Text of the modal's submit button (default: 'Send')
+ *  modalParam    Name of the form field carrying the text (default: 'message')
+ *  modalMaxLength  Max characters, 1-2000 (default: 500)
  */
 @Slf4j
 class UserCardTagLib {
@@ -212,11 +257,14 @@ class UserCardTagLib {
   private static final String AJAX_STYLE_SENTINEL = 'glass2UserCardAjaxStyleInjected'
   private static final String AJAX_SCRIPT_SENTINEL = 'glass2UserCardAjaxScriptInjected'
   private static final String ALT_SCRIPT_SENTINEL = 'glass2UserCardAltScriptInjected'
+  private static final String MODAL_STYLE_SENTINEL = 'glass2UserCardModalStyleInjected'
+  private static final String MODAL_SCRIPT_SENTINEL = 'glass2UserCardModalScriptInjected'
   private static final String SNACKBAR_SENTINEL = 'glass2UserCardSnackbarInjected'
   private static final String INDEX_ATTRIBUTE = 'glass2UserCardIndex'
   private static final String CARD_CONTEXT_ATTRIBUTE = 'glass2UserCardContext'
   private static final String SLOT_ATTRIBUTE = 'currentSlot'
   private static final int MAX_STAGGER_STEPS = 12
+  private static final int DEFAULT_MODAL_MAX_LENGTH = 500
   private static final List<String> AJAX_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']
 
   def userCard = { attrs, body ->
@@ -264,6 +312,8 @@ class UserCardTagLib {
     if (hasButtons && buttonsHtml.contains('data-gt-ajax')) emitAjaxAssets()
     // odd/even click alternation, only when at least one button declares alt* attributes
     if (hasButtons && buttonsHtml.contains('data-gt-href-even')) emitAltScript()
+    // Bootstrap message modal, only when at least one button declares messageModal="true"
+    if (hasButtons && buttonsHtml.contains('data-gt-modal="true"')) emitModalAssets()
 
     def href = owner.buildHref(controller.toString(), action.toString(), [(paramName): personId])
 
@@ -345,8 +395,22 @@ class UserCardTagLib {
 
     String href = owner.buildHref(controllerName, actionName, linkParams).encodeAsHTML()
     String iconClass = owner.resolveButtonIcon(attrs)
+
+    // active="true" = already in the "done" state on page load, e.g. already
+    // shortlisted. For alternating buttons the click counter starts at 1, so the
+    // first click goes to the alternate (undo) target.
+    boolean active = attrs.active != null && attrs.active.toString().trim().toBoolean()
+    String activeClass = active ? ' glass2-user-card-btn--done' : ''
+    String clicksAttr = (active && hasAlt) ? ' data-gt-clicks="1"' : ''
+
+    // Tooltip: with altTooltip on an alternating button, the tooltip follows the state
+    // (active = alternate text). The JS swaps data-gt-tooltip after each toggle.
     String tooltip = attrs.tooltip?.toString()?.trim() ?: ''
-    String ariaLabel = (attrs.ariaLabel ?: tooltip)?.toString()?.trim() ?: ''
+    String altTooltip = attrs.altTooltip?.toString()?.trim() ?: ''
+    boolean swapTooltip = hasAlt && tooltip && altTooltip
+    String shownTooltip = (swapTooltip && active) ? altTooltip : tooltip
+    boolean explicitAria = attrs.ariaLabel != null && attrs.ariaLabel.toString().trim() != ''
+    String ariaLabel = (explicitAria ? attrs.ariaLabel : shownTooltip)?.toString()?.trim() ?: ''
     String extraClass = attrs['class'] ? " ${attrs['class'].toString().encodeAsHTML()}" : ''
 
     // The alt script (emitAltScript) counts this button's clicks and, just
@@ -364,21 +428,46 @@ class UserCardTagLib {
     if (!AJAX_METHODS.contains(method)) method = 'POST'
     String ajaxAttrs = ajax ? " data-gt-ajax=\"true\" data-gt-method=\"${method}\"" : ''
 
-    // active="true" = already in the "done" (green) state on page load, e.g. already
-    // shortlisted. For alternating buttons the click counter starts at 1, so the
-    // first click goes to the alternate (undo) target.
-    boolean active = attrs.active != null && attrs.active.toString().trim().toBoolean()
-    String activeClass = active ? ' glass2-user-card-btn--done' : ''
-    String clicksAttr = (active && hasAlt) ? ' data-gt-clicks="1"' : ''
+    // Message modal (primary clicks only; meaningful for ajax buttons only)
+    boolean modal = ajax && attrs.messageModal != null && attrs.messageModal.toString().trim().toBoolean()
+    String modalAttrs = ''
+    if (modal) {
+      String modalTitle = (attrs.modalTitle ?: tooltip ?: 'Add a message').toString().trim()
+      String modalLabel = (attrs.modalLabel ?: 'Message (optional)').toString().trim()
+      String modalPlaceholder = (attrs.modalPlaceholder ?: '').toString().trim()
+      String modalSubmit = (attrs.modalSubmit ?: 'Send').toString().trim()
+      String modalParam = (attrs.modalParam ?: 'message').toString().trim()
+      String maxText = attrs.modalMaxLength?.toString()?.trim()
+      int modalMax = (maxText && maxText.isInteger()) ? maxText.toInteger() : DEFAULT_MODAL_MAX_LENGTH
+      modalMax = Math.max(1, Math.min(modalMax, 2000))
+      modalAttrs = " data-gt-modal=\"true\" data-gt-modal-title=\"${modalTitle.encodeAsHTML()}\"" +
+        " data-gt-modal-label=\"${modalLabel.encodeAsHTML()}\"" +
+        " data-gt-modal-placeholder=\"${modalPlaceholder.encodeAsHTML()}\"" +
+        " data-gt-modal-submit=\"${modalSubmit.encodeAsHTML()}\"" +
+        " data-gt-modal-param=\"${modalParam.encodeAsHTML()}\"" +
+        " data-gt-modal-max=\"${modalMax}\""
+    }
 
     // target is meaningless for a fetch() call, so it is dropped for ajax buttons
     String targetAttrs = (attrs.target && !ajax)
       ? " target=\"${attrs.target.toString().encodeAsHTML()}\" rel=\"noopener noreferrer\""
       : ''
-    String tooltipAttr = tooltip ? " data-gt-tooltip=\"${tooltip.encodeAsHTML()}\"" : ''
+    String tooltipAttr = shownTooltip ? " data-gt-tooltip=\"${shownTooltip.encodeAsHTML()}\"" : ''
+    if (swapTooltip) {
+      tooltipAttr += " data-gt-tooltip-odd=\"${tooltip.encodeAsHTML()}\" data-gt-tooltip-even=\"${altTooltip.encodeAsHTML()}\""
+      if (!explicitAria) tooltipAttr += ' data-gt-aria-sync="true"'
+    }
     String ariaAttr = ariaLabel ? " aria-label=\"${ariaLabel.encodeAsHTML()}\"" : ''
 
-    out << """<a href="${href}" class="glass2-user-card-btn${extraClass}${activeClass}"${tooltipAttr}${ariaAttr}${targetAttrs}${ajaxAttrs}${altAttrs}${clicksAttr} style="--gt-btn-index: ${buttonIndex};"><i class="${iconClass}" aria-hidden="true"></i></a>"""
+    // doneColor: a CSS colour for this button's done state (plain colour tokens only)
+    String doneColor = attrs.doneColor?.toString()?.trim()
+    if (doneColor && !(doneColor ==~ /^[#A-Za-z0-9(),.%\s-]{1,40}$/)) {
+      log.warn("glass2:userCardButton ignored an unsafe doneColor value: ${doneColor}")
+      doneColor = null
+    }
+    String doneStyle = doneColor ? " --gt-done-color: ${doneColor};" : ''
+
+    out << """<a href="${href}" class="glass2-user-card-btn${extraClass}${activeClass}"${tooltipAttr}${ariaAttr}${targetAttrs}${ajaxAttrs}${altAttrs}${modalAttrs}${clicksAttr} style="--gt-btn-index: ${buttonIndex};${doneStyle}"><i class="${iconClass}" aria-hidden="true"></i></a>"""
   }
 
   /**
@@ -452,6 +541,12 @@ class UserCardTagLib {
     }
     emitAjaxStyle()
     emitAjaxScript()
+  }
+
+  /** Message modal CSS + JS (each once per request). */
+  private void emitModalAssets() {
+    emitModalStyle()
+    emitModalScript()
   }
 
   private void emitStyle() {
@@ -750,30 +845,37 @@ class UserCardTagLib {
           transform: scale(1);
 }
 
-/* ── Active / "done" (green) state ────────────────────────────────────
+/* ── Active / "done" state (green by default) ─────────────────────────
    Lives here (not only in the ajax styles) because active="true" can be set
-   on ANY button, ajax or not, and must be green on page load. The selectors
-   below out-rank the open-panel :hover / :active rules above, so the green
-   is retained on mouse hover, keyboard focus and press.                  */
+   on ANY button, ajax or not, and must be coloured on page load. The selectors
+   below out-rank the open-panel :hover / :active rules above, so the colour
+   is retained on mouse hover, keyboard focus and press.
+   doneColor="..." sets --gt-done-color inline on ONE button: solid colour plus
+   a soft glow of the same colour. Without it the green defaults apply.   */
 .glass2-user-card-btn.glass2-user-card-btn--done {
-  background: rgba(16, 185, 129, 0.55);
+  background: var(--gt-done-color, rgba(16, 185, 129, 0.55));
   border-color: rgba(255, 255, 255, 0.7);
+  box-shadow: 0 4px 14px rgba(0,0,0,0.22),
+              0 0 16px var(--gt-done-color, transparent),
+              inset 0 1px 0 rgba(255,255,255,0.38);
 }
 .glass2-user-card.gt-panel-open .glass2-user-card-btn.glass2-user-card-btn--done:focus,
 .glass2-user-card.gt-panel-open .glass2-user-card-btn.glass2-user-card-btn--done:focus-visible,
 .glass2-user-card.gt-panel-open .glass2-user-card-btn.glass2-user-card-btn--done:active {
-  background: rgba(16, 185, 129, 0.55);
+  background: var(--gt-done-color, rgba(16, 185, 129, 0.55));
   border-color: rgba(255, 255, 255, 0.7);
 }
 @media (hover: hover) and (pointer: fine) {
   .glass2-user-card.gt-panel-open .glass2-user-card-btn.glass2-user-card-btn--done:hover {
-    background: rgba(16, 185, 129, 0.72);
+    background: var(--gt-done-color, rgba(16, 185, 129, 0.72));
     border-color: rgba(255, 255, 255, 0.8);
+    -webkit-filter: brightness(1.12);
+            filter: brightness(1.12);
   }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glass2-user-card-btn.glass2-user-card-btn--done {
-    background: rgba(16, 185, 129, 0.7);
+    background: var(--gt-done-color, rgba(16, 185, 129, 0.7));
   }
 }
 
@@ -788,7 +890,7 @@ class UserCardTagLib {
 '''
   }
 
-  /** CSS for ajax buttons: in-flight (busy) state. The green "done" state is in emitButtonStyle(). */
+  /** CSS for ajax buttons: in-flight (busy) state. The "done" state is in emitButtonStyle(). */
   private void emitAjaxStyle() {
     if (request.getAttribute(AJAX_STYLE_SENTINEL)) return
     request.setAttribute(AJAX_STYLE_SENTINEL, true)
@@ -812,6 +914,95 @@ class UserCardTagLib {
   .glass2-user-card-btn.glass2-user-card-btn--busy i {
     animation: none !important;
   }
+}
+</style>
+'''
+  }
+
+  /**
+   * CSS for the shared message modal. The modal itself is built by JS and
+   * appended to <body> (outside the cards), so none of it is clipped by the
+   * card's overflow:hidden. Only .glass2-msg-modal is styled here; other
+   * Bootstrap modals on the page are untouched.
+   */
+  private void emitModalStyle() {
+    if (request.getAttribute(MODAL_STYLE_SENTINEL)) return
+    request.setAttribute(MODAL_STYLE_SENTINEL, true)
+    out << '''
+<style id="glass2-user-card-modal-styles">
+.glass2-msg-modal {
+  font-family: 'Inter', -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+.glass2-msg-modal .modal-content {
+  color: #ffffff;
+  background: rgba(26, 22, 52, 0.84);
+  border: 1px solid rgba(255,255,255,0.22);
+  border-radius: 20px;
+  box-shadow: 0 24px 64px rgba(0,0,0,0.45);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+          backdrop-filter: blur(18px) saturate(150%);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass2-msg-modal .modal-content { background: rgba(26, 22, 52, 0.97); }
+}
+.glass2-msg-modal .modal-header,
+.glass2-msg-modal .modal-footer {
+  border-color: rgba(255,255,255,0.12);
+}
+.glass2-msg-modal .modal-title {
+  font-size: 1.1rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.glass2-msg-modal .form-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: rgba(255,255,255,0.88);
+}
+.glass2-msg-modal .glass2-msg-modal-text {
+  color: #ffffff;
+  background: rgba(255,255,255,0.10);
+  border: 1px solid rgba(255,255,255,0.28);
+  border-radius: 12px;
+  resize: vertical;
+  min-height: 6.5rem;
+}
+.glass2-msg-modal .glass2-msg-modal-text::placeholder {
+  color: rgba(255,255,255,0.5);
+}
+.glass2-msg-modal .glass2-msg-modal-text:focus {
+  color: #ffffff;
+  background: rgba(255,255,255,0.14);
+  border-color: #b9b0ff;
+  box-shadow: 0 0 0 0.2rem rgba(106, 92, 255, 0.35);
+}
+.glass2-msg-modal .glass2-msg-modal-hint {
+  color: rgba(255,255,255,0.62);
+  font-size: 0.78rem;
+}
+.glass2-msg-modal .glass2-msg-modal-cancel {
+  color: #ffffff;
+  background: rgba(255,255,255,0.12);
+  border: 1px solid rgba(255,255,255,0.28);
+  border-radius: 12px;
+}
+.glass2-msg-modal .glass2-msg-modal-cancel:hover {
+  background: rgba(255,255,255,0.2);
+  color: #ffffff;
+}
+.glass2-msg-modal .glass2-msg-modal-submit {
+  color: #ffffff;
+  font-weight: 600;
+  background: linear-gradient(135deg, #6a5cff 0%, #b06ab3 100%);
+  border: 1px solid rgba(255,255,255,0.35);
+  border-radius: 12px;
+  box-shadow: 0 6px 18px rgba(106, 92, 255, 0.4);
+}
+.glass2-msg-modal .glass2-msg-modal-submit:hover,
+.glass2-msg-modal .glass2-msg-modal-submit:focus {
+  color: #ffffff;
+  -webkit-filter: brightness(1.1);
+          filter: brightness(1.1);
 }
 </style>
 '''
@@ -907,6 +1098,11 @@ class UserCardTagLib {
    * and positioned in page coordinates, so the card's overflow:hidden and
    * stacking contexts can never clip it. Event delegation = works for cards
    * added to the DOM after load.
+   *
+   * Two custom events keep it in step with the ajax/modal scripts:
+   *   glass2-tooltip-update (bubbles from a button) - its data-gt-tooltip text
+   *                         changed (Show interest <-> Revoke interest): redraw
+   *   glass2-tooltip-hide   (on document) - hide the bubble (a modal is opening)
    */
   private void emitButtonScript() {
     if (request.getAttribute(BUTTON_SCRIPT_SENTINEL)) return
@@ -1074,6 +1270,14 @@ class UserCardTagLib {
     if (closest(e.target, BTN) && Date.now() - lastTouchAt < 1500) e.preventDefault();
   });
 
+  // ── Custom events from the ajax / modal scripts ────────────────────────
+  // A toggle changed the text of the button that is showing the bubble: redraw it.
+  document.addEventListener('glass2-tooltip-update', function (e) {
+    if (activeBtn && activeBtn === closest(e.target, BTN)) show(activeBtn);
+  });
+  // A modal is about to open over the page: the bubble must not stay behind.
+  document.addEventListener('glass2-tooltip-hide', hide);
+
   // ── Housekeeping ───────────────────────────────────────────────────────
   window.addEventListener('scroll', hide, true);
   window.addEventListener('resize', hide);
@@ -1147,11 +1351,16 @@ class UserCardTagLib {
    * (when present) is the text. It deliberately contains no backslashes: this
    * is a Groovy ''' string, where a backslash is an escape character.
    *
-   * Green ("done") state: for alternating buttons it is ADDED after a successful
-   * odd click and REMOVED after a successful even click; for single-target
-   * buttons it is added after any success. A failed call rolls back the click
-   * counter of an alternating button so the odd/even sequence stays in sync
-   * with the server.
+   * Done state: for alternating buttons it is ADDED after a successful odd click
+   * and REMOVED after a successful even click; for single-target buttons it is
+   * added after any success. A failed call rolls back the click counter of an
+   * alternating button so the odd/even sequence stays in sync with the server.
+   * If the JSON carries a boolean "active", an alternating button follows that
+   * instead (state, click counter and tooltip), success or failure.
+   *
+   * Message modal: a button with data-gt-modal on its PRIMARY (odd) click asks
+   * window.__glass2UserCardAskMessage (modal script) for the text first; the
+   * fetch happens only on submit. Cancel = no call, click not counted.
    */
   private void emitAjaxScript() {
     if (request.getAttribute(AJAX_SCRIPT_SENTINEL)) return
@@ -1227,11 +1436,41 @@ class UserCardTagLib {
     });
   }
 
+  function isAlternating(btn) {
+    return btn.hasAttribute('data-gt-href-even');
+  }
+
   // A failed/ignored call must not consume a click of an alternating button.
   function undoCount(btn) {
-    if (!btn.hasAttribute('data-gt-href-even')) return;
+    if (!isAlternating(btn)) return;
     var c = parseInt(btn.getAttribute('data-gt-clicks'), 10) || 0;
     btn.setAttribute('data-gt-clicks', String(Math.max(0, c - 1)));
+  }
+
+  // Is the click that was just counted a PRIMARY (odd) one? Single-target buttons: always.
+  function isPrimaryClick(btn) {
+    if (!isAlternating(btn)) return true;
+    return ((parseInt(btn.getAttribute('data-gt-clicks'), 10) || 0) % 2) === 1;
+  }
+
+  // Swaps the tooltip text (and aria-label unless it was given explicitly) and
+  // tells the tooltip script to redraw the bubble if it is showing.
+  function setTooltip(btn, text) {
+    if (!text) return;
+    btn.setAttribute('data-gt-tooltip', text);
+    if (btn.hasAttribute('data-gt-aria-sync')) btn.setAttribute('aria-label', text);
+    try {
+      btn.dispatchEvent(new CustomEvent('glass2-tooltip-update', { bubbles: true }));
+    } catch (err) { /* very old browser: the bubble refreshes on the next hover */ }
+  }
+
+  // Server says the alternating button is on/off: follow it.
+  // on  -> done colour, counter 1 (next click = alternate), alternate tooltip
+  // off -> normal,      counter 0 (next click = primary),   primary tooltip
+  function applyState(btn, on) {
+    btn.setAttribute('data-gt-clicks', on ? '1' : '0');
+    if (on) { btn.classList.add(DONE_CLASS); } else { btn.classList.remove(DONE_CLASS); }
+    setTooltip(btn, btn.getAttribute(on ? 'data-gt-tooltip-even' : 'data-gt-tooltip-odd'));
   }
 
   function handle(btn, result, wasOdd) {
@@ -1250,11 +1489,20 @@ class UserCardTagLib {
     notify(messageFor(status, data), typeFor(status, data));
 
     var ok = status >= 200 && status < 300 && !(data && data.success === false);
-    if (ok) {
-      if (btn.hasAttribute('data-gt-href-even')) {
-        // alternating: odd click = activated (green), even click = undone (not green)
-        if (wasOdd) { btn.classList.add(DONE_CLASS); }
-        else { btn.classList.remove(DONE_CLASS); }
+    var alternating = isAlternating(btn);
+
+    if (alternating && data && typeof data.active === 'boolean') {
+      applyState(btn, data.active);            // the server is authoritative
+    } else if (ok) {
+      if (alternating) {
+        // odd click = activated (done colour), even click = undone (normal)
+        if (wasOdd) {
+          btn.classList.add(DONE_CLASS);
+          setTooltip(btn, btn.getAttribute('data-gt-tooltip-even'));
+        } else {
+          btn.classList.remove(DONE_CLASS);
+          setTooltip(btn, btn.getAttribute('data-gt-tooltip-odd'));
+        }
       } else {
         btn.classList.add(DONE_CLASS);
       }
@@ -1263,13 +1511,32 @@ class UserCardTagLib {
     }
   }
 
-  function run(btn) {
+  // message: optional text from the modal; sent as a form field (or query param for GET/DELETE)
+  function run(btn, message) {
     // For alternating buttons the alt script has already counted this click and
     // put the link of THIS click (odd -> primary, even -> alternate) into the href.
     var url = btn.getAttribute('href');
-    if (!url) return;
+    if (!url) { undoCount(btn); return; }
     var method = (btn.getAttribute('data-gt-method') || 'POST').toUpperCase();
     var wasOdd = ((parseInt(btn.getAttribute('data-gt-clicks'), 10) || 0) % 2) === 1;
+
+    var headers = {
+      'Accept': 'application/json',
+      'X-Requested-With': 'XMLHttpRequest'
+    };
+    var init = { method: method, credentials: 'same-origin', headers: headers };
+
+    if (message) {
+      var field = btn.getAttribute('data-gt-modal-param') || 'message';
+      if (method === 'GET' || method === 'DELETE') {
+        url += (url.indexOf('?') === -1 ? '?' : '&') + encodeURIComponent(field) + '=' + encodeURIComponent(message);
+      } else {
+        var form = new URLSearchParams();
+        form.append(field, message);
+        headers['Content-Type'] = 'application/x-www-form-urlencoded;charset=UTF-8';
+        init.body = form.toString();
+      }
+    }
 
     btn.setAttribute('aria-busy', 'true');
     btn.classList.add(BUSY_CLASS);
@@ -1279,14 +1546,7 @@ class UserCardTagLib {
       btn.classList.remove(BUSY_CLASS);
     }
 
-    fetch(url, {
-      method: method,
-      credentials: 'same-origin',
-      headers: {
-        'Accept': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest'
-      }
-    })
+    fetch(url, init)
       .then(parse)
       .then(function (result) {
         finish();
@@ -1304,8 +1564,153 @@ class UserCardTagLib {
     if (!btn) return;
     e.preventDefault();                                   // never navigate
     if (btn.getAttribute('aria-busy') === 'true') return; // ignore double clicks
-    run(btn);
+
+    // Primary click on a message-modal button: ask for the text first, call only on submit.
+    if (btn.hasAttribute('data-gt-modal') && isPrimaryClick(btn) &&
+        typeof window.__glass2UserCardAskMessage === 'function') {
+      try {
+        document.dispatchEvent(new CustomEvent('glass2-tooltip-hide'));
+      } catch (err) { /* very old browser */ }
+      var opened = window.__glass2UserCardAskMessage(
+        btn,
+        function (message) { run(btn, message); },   // submitted
+        function () { undoCount(btn); }              // cancelled: nothing was sent
+      );
+      if (!opened) undoCount(btn);                   // a modal is already open
+      return;
+    }
+
+    run(btn, null);
   });
+})();
+</script>
+'''
+  }
+
+  /**
+   * ONE shared Bootstrap 5 modal for every message-modal button. Built lazily on
+   * first use and appended to <body>, so the cards' overflow:hidden / transforms
+   * cannot affect it. Exposes window.__glass2UserCardAskMessage(btn, onSubmit,
+   * onCancel) -> boolean (false = a modal is already open) for the ajax script.
+   *
+   * Texts come from the clicked button's data-gt-modal-* attributes and are set
+   * with textContent / property assignment (never innerHTML), so they cannot
+   * inject markup. No backslashes (Groovy ''' string).
+   */
+  private void emitModalScript() {
+    if (request.getAttribute(MODAL_SCRIPT_SENTINEL)) return
+    request.setAttribute(MODAL_SCRIPT_SENTINEL, true)
+    out << '''
+<script id="glass2-user-card-modal-script">
+(function () {
+  'use strict';
+
+  // Guard against the script being included twice on a page.
+  if (window.__glass2UserCardModalBound) return;
+  window.__glass2UserCardModalBound = true;
+
+  var modalEl = null;
+  var bsModal = null;
+  var titleEl = null;
+  var labelEl = null;
+  var textEl = null;
+  var counterEl = null;
+  var submitEl = null;
+  var current = null;   // { onSubmit, onCancel, submitted } while a request is being collected
+
+  function updateCounter() {
+    counterEl.textContent = textEl.value.length + ' / ' + (textEl.maxLength > 0 ? textEl.maxLength : '');
+  }
+
+  function build() {
+    if (modalEl) return;
+
+    modalEl = document.createElement('div');
+    modalEl.className = 'modal fade glass2-msg-modal';
+    modalEl.id = 'glass2-msg-modal';
+    modalEl.setAttribute('tabindex', '-1');
+    modalEl.setAttribute('aria-hidden', 'true');
+    modalEl.setAttribute('aria-labelledby', 'glass2-msg-modal-title');
+    modalEl.innerHTML =
+      '<div class="modal-dialog modal-dialog-centered">' +
+        '<div class="modal-content">' +
+          '<div class="modal-header">' +
+            '<h5 class="modal-title" id="glass2-msg-modal-title"></h5>' +
+            '<button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>' +
+          '</div>' +
+          '<div class="modal-body">' +
+            '<label class="form-label" for="glass2-msg-modal-text" id="glass2-msg-modal-label"></label>' +
+            '<textarea class="form-control glass2-msg-modal-text" id="glass2-msg-modal-text" rows="4"></textarea>' +
+            '<div class="d-flex justify-content-between mt-2 glass2-msg-modal-hint">' +
+              '<span>Ctrl + Enter to send</span>' +
+              '<span id="glass2-msg-modal-counter"></span>' +
+            '</div>' +
+          '</div>' +
+          '<div class="modal-footer">' +
+            '<button type="button" class="btn glass2-msg-modal-cancel" data-bs-dismiss="modal">Cancel</button>' +
+            '<button type="button" class="btn glass2-msg-modal-submit" id="glass2-msg-modal-submit"></button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    document.body.appendChild(modalEl);
+
+    titleEl = modalEl.querySelector('#glass2-msg-modal-title');
+    labelEl = modalEl.querySelector('#glass2-msg-modal-label');
+    textEl = modalEl.querySelector('#glass2-msg-modal-text');
+    counterEl = modalEl.querySelector('#glass2-msg-modal-counter');
+    submitEl = modalEl.querySelector('#glass2-msg-modal-submit');
+    bsModal = new window.bootstrap.Modal(modalEl);
+
+    textEl.addEventListener('input', updateCounter);
+    textEl.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        submitEl.click();
+      }
+    });
+
+    submitEl.addEventListener('click', function () {
+      if (!current || current.submitted) return;
+      current.submitted = true;
+      var text = textEl.value.trim();
+      var done = current.onSubmit;
+      bsModal.hide();
+      done(text);                      // the ONLY place the ajax call is started
+    });
+
+    modalEl.addEventListener('shown.bs.modal', function () {
+      textEl.focus();
+    });
+    modalEl.addEventListener('hidden.bs.modal', function () {
+      var pending = current;
+      current = null;
+      if (pending && !pending.submitted) pending.onCancel();   // closed without sending
+    });
+  }
+
+  window.__glass2UserCardAskMessage = function (btn, onSubmit, onCancel) {
+    // Bootstrap JS missing: do not block the action, send it without a message.
+    if (!window.bootstrap || !window.bootstrap.Modal) {
+      if (window.console) console.warn('glass2:userCardButton messageModal needs Bootstrap 5 JS; sending without a message.');
+      onSubmit('');
+      return true;
+    }
+    build();
+    if (current) return false;
+
+    var max = parseInt(btn.getAttribute('data-gt-modal-max'), 10) || 500;
+    titleEl.textContent = btn.getAttribute('data-gt-modal-title') || 'Add a message';
+    labelEl.textContent = btn.getAttribute('data-gt-modal-label') || 'Message (optional)';
+    textEl.placeholder = btn.getAttribute('data-gt-modal-placeholder') || '';
+    textEl.maxLength = max;
+    textEl.value = '';
+    submitEl.textContent = btn.getAttribute('data-gt-modal-submit') || 'Send';
+    updateCounter();
+
+    current = { onSubmit: onSubmit, onCancel: onCancel, submitted: false };
+    bsModal.show();
+    return true;
+  };
 })();
 </script>
 '''

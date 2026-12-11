@@ -6,69 +6,101 @@ import grails.gorm.transactions.Transactional
 @Transactional
 class InterestService {
 
-  def springSecurityService
+  static final int MAX_MESSAGE_LENGTH = 500
+
   NotificationService notificationService
 
   /**
-   * Send interest with real-time notification
+   * Send interest with real-time notification.
+   *
+   * Every result map carries: success, message, code (the HTTP status the AJAX
+   * endpoint answers with). 'interested' (true/false) tells the caller what the
+   * server thinks the current state is, so the button can re-sync after a failure.
+   * A previously WITHDRAWN interest is re-activated instead of creating a duplicate.
    */
-  def sendInterest(Long receiverId, String message = null) {
-    Person sender = springSecurityService.currentUser
-    Person receiver = User.get(receiverId)
+  def sendInterest(Long receiverId, String message = null, Person sender) {
+    if (!sender) {
+      return failure('Your session has expired. Please sign in again.', 401)
+    }
 
+    Person receiver = receiverId != null ? Person.get(receiverId) : null
     if (!receiver) {
-      return [success: false, message: 'User not found']
+      return failure('User not found', 404)
     }
 
     if (sender.id == receiver.id) {
-      return [success: false, message: 'Cannot send interest to yourself']
+      return failure('Cannot send interest to yourself', 400)
+    }
+
+    String text = message?.trim()
+    if (!text) text = null
+    if (text && text.length() > MAX_MESSAGE_LENGTH) {
+      return failure("Message can't exceed ${MAX_MESSAGE_LENGTH} characters.".toString(), 422)
     }
 
     // Check if interest already exists
-    Interest existingInterest = Interest.findBySenderAndReceiver(sender, receiver)
-    if (existingInterest) {
-      return [success: false, message: 'Interest already sent to this user']
+    Interest interest = Interest.findBySenderAndReceiver(sender, receiver)
+    if (interest && interest.status != InterestStatus.WITHDRAWN) {
+      return failure('Interest already sent to this user', 409, true)
     }
 
     try {
-      Interest interest = new Interest(
-        sender: sender,
-        receiver: receiver,
-        message: message,
-        status: InterestStatus.PENDING
-      )
+      if (interest) {
+        // Re-send after a revoke: reuse the row
+        interest.status = InterestStatus.PENDING
+        interest.message = text
+        interest.respondedDate = null
+      } else {
+        interest = new Interest(
+          sender: sender,
+          receiver: receiver,
+          message: text,
+          status: InterestStatus.PENDING
+        )
+      }
 
       if (interest.save(flush: true)) {
-        // Send real-time notification
-        notificationService.sendInterestReceivedNotification(interest)
+        // Send real-time notification; a notification failure must not undo the interest
+        try {
+          notificationService.sendInterestReceivedNotification(interest)
+        } catch (Exception ne) {
+          log.warn("Interest ${interest.id} saved, but notification failed: ${ne.message}")
+        }
 
-        return [success: true, message: 'Interest sent successfully', interest: interest]
+        return [success: true, message: 'Interest sent successfully', code: 200, interested: true, interest: interest]
       } else {
-        return [success: false, message: 'Failed to send interest', errors: interest.errors]
+        return failure('Failed to send interest', 422, false, interest.errors)
       }
     } catch (Exception e) {
       log.error("Error sending interest: ${e.message}", e)
-      return [success: false, message: 'An error occurred while sending interest']
+      return failure('An error occurred while sending interest', 500)
     }
   }
 
   /**
    * Respond to interest with real-time notification
    */
-  def respondToInterest(Long interestId, InterestStatus response) {
-    Person currentUser = springSecurityService.currentUser
-    Interest interest = Interest.get(interestId)
+  def respondToInterest(Long interestId, InterestStatus response, Person currentUser) {
+    if (!currentUser) {
+      return failure('Your session has expired. Please sign in again.', 401)
+    }
+
+    if (!response) {
+      return failure('Invalid response', 400)
+    }
+
+    Interest interest = interestId != null ? Interest.get(interestId) : null
 
     if (!interest) {
-      return [success: false, message: 'Interest not found']
+      return failure('Interest not found', 404)
     }
 
     if (interest.receiver.id != currentUser.id) {
-      return [success: false, message: 'Unauthorized to respond to this interest']
+      return failure('Unauthorized to respond to this interest', 403)
     }
 
     if (interest.status != InterestStatus.PENDING) {
-      return [success: false, message: 'Interest has already been responded to']
+      return failure('Interest has already been responded to', 409)
     }
 
     try {
@@ -77,57 +109,104 @@ class InterestService {
 
       if (interest.save(flush: true)) {
         // Send real-time notification to sender
-        notificationService.sendInterestResponseNotification(interest)
+        try {
+          notificationService.sendInterestResponseNotification(interest)
+        } catch (Exception ne) {
+          log.warn("Interest ${interest.id} response saved, but notification failed: ${ne.message}")
+        }
 
-        return [success: true, message: "Interest ${response.value} successfully", interest: interest]
+        return [success: true, message: "Interest ${response.value} successfully".toString(), code: 200, interest: interest]
       } else {
-        return [success: false, message: 'Failed to respond to interest', errors: interest.errors]
+        return failure('Failed to respond to interest', 422, null, interest.errors)
       }
     } catch (Exception e) {
       log.error("Error responding to interest: ${e.message}", e)
-      return [success: false, message: 'An error occurred while responding to interest']
+      return failure('An error occurred while responding to interest', 500)
     }
   }
 
   /**
-   * Withdraw sent interest
+   * Withdraw sent interest (by interest id)
    */
-  def withdrawInterest(Long interestId) {
-    Person currentUser = springSecurityService.currentUser
-    Interest interest = Interest.get(interestId)
-
-    if (!interest) {
-      return [success: false, message: 'Interest not found']
+  def withdrawInterest(Long interestId, Person currentUser) {
+    if (!currentUser) {
+      return failure('Your session has expired. Please sign in again.', 401)
     }
 
+    Interest interest = interestId != null ? Interest.get(interestId) : null
+    if (!interest) {
+      return failure('Interest not found', 404)
+    }
+
+    return performWithdraw(interest, currentUser)
+  }
+
+  /**
+   * Withdraw (revoke) the current person's active interest in the given receiver.
+   * Used by the search-result card button, which only knows the profile's person id.
+   */
+  def withdrawInterestByReceiver(Long receiverId, Person currentUser) {
+    if (!currentUser) {
+      return failure('Your session has expired. Please sign in again.', 401)
+    }
+
+    Interest interest = receiverId == null ? null : Interest.find(
+      'from Interest i where i.sender = :sender and i.receiver.id = :receiverId and i.status <> :withdrawn',
+      [sender: currentUser, receiverId: receiverId, withdrawn: InterestStatus.WITHDRAWN]
+    )
+    if (!interest) {
+      return failure('No active interest found for this user', 404, false)
+    }
+
+    return performWithdraw(interest, currentUser)
+  }
+
+  private Map performWithdraw(Interest interest, Person currentUser) {
     if (interest.sender.id != currentUser.id) {
-      return [success: false, message: 'Unauthorized to withdraw this interest']
+      return failure('Unauthorized to withdraw this interest', 403)
     }
 
     if (interest.status != InterestStatus.PENDING) {
-      return [success: false, message: 'Can only withdraw pending interests']
+      return failure('Can only withdraw pending interests', 409, true)
     }
 
     try {
       interest.status = InterestStatus.WITHDRAWN
 
       if (interest.save(flush: true)) {
-        return [success: true, message: 'Interest withdrawn successfully']
+        return [success: true, message: 'Interest withdrawn successfully', code: 200, interested: false]
       } else {
-        return [success: false, message: 'Failed to withdraw interest', errors: interest.errors]
+        return failure('Failed to withdraw interest', 422, true, interest.errors)
       }
     } catch (Exception e) {
       log.error("Error withdrawing interest: ${e.message}", e)
-      return [success: false, message: 'An error occurred while withdrawing interest']
+      return failure('An error occurred while withdrawing interest', 500)
     }
+  }
+
+  /**
+   * Which of the given profiles has the sender shown (and not withdrawn) interest in?
+   * One query for the whole result list, so the search page can render the
+   * Show Interest buttons in their correct state on load.
+   */
+  @Transactional(readOnly = true)
+  Set<Long> getInterestedReceiverIds(Person sender, Collection<Long> receiverIds) {
+    List<Long> ids = (receiverIds?.findAll { it != null } ?: []).unique() as List<Long>
+    if (!sender || !ids) {
+      return [] as Set<Long>
+    }
+
+    List found = Interest.executeQuery(
+      'select i.receiver.id from Interest i where i.sender = :sender and i.status <> :withdrawn and i.receiver.id in (:ids)',
+      [sender: sender, withdrawn: InterestStatus.WITHDRAWN, ids: ids]
+    )
+    return found.collect { it as Long } as Set<Long>
   }
 
   /**
    * Get received interests for current user
    */
-  def getReceivedInterests(Map params = [:]) {
-    Person currentUser = springSecurityService.currentUser
-
+  def getReceivedInterests(Map params = [:], Person currentUser) {
     def criteria = Interest.createCriteria()
     def interests = criteria.list(params) {
       eq('receiver', currentUser)
@@ -143,9 +222,7 @@ class InterestService {
   /**
    * Get sent interests for current user
    */
-  def getSentInterests(Map params = [:]) {
-    Person currentUser = springSecurityService.currentUser
-
+  def getSentInterests(Map params = [:], Person currentUser) {
     def criteria = Interest.createCriteria()
     def interests = criteria.list(params) {
       eq('sender', currentUser)
@@ -161,9 +238,7 @@ class InterestService {
   /**
    * Get interest statistics for current user
    */
-  def getInterestStats() {
-    Person currentUser = springSecurityService.currentUser
-
+  def getInterestStats(Person currentUser) {
     def sentStats = Interest.createCriteria().list {
       eq('sender', currentUser)
       projections {
@@ -184,6 +259,13 @@ class InterestService {
       sent    : sentStats.collectEntries { [it[0], it[1]] },
       received: receivedStats.collectEntries { [it[0], it[1]] }
     ]
+  }
+
+  private Map failure(String message, int code, Boolean interested = null, def errors = null) {
+    Map result = [success: false, message: message, code: code]
+    if (interested != null) result.interested = interested
+    if (errors != null) result.errors = errors
+    return result
   }
 
   private void sendInterestNotification(Interest interest) {

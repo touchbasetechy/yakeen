@@ -16,6 +16,7 @@ class SearchController {
   def countriesService
   def springSecurityService
   def shortlistService
+  def interestService
 
   @Secured(['ROLE_USER'])
   def index() {
@@ -71,6 +72,8 @@ class SearchController {
 
     // Flag every result the current person has already shortlisted (row.shortlisted = true/false)
     markShortlisted(person, result.results as List<Map>)
+    // ... and every one they have already shown interest in (row.interested = true/false)
+    markInterested(person, result.results as List<Map>)
 
     // The results page is a separate request, so keep what it needs in the session
     session.searchResult = result.results
@@ -96,11 +99,12 @@ class SearchController {
     // Always give the view a list: a null here caused searchResult.size() to blow up the page
     List results = (session.searchResult ?: []) as List
 
-    // The flags saved by search() go stale as soon as a card shortlists/removes someone
-    // (AJAX) and the page is reloaded, so they are refreshed on every render.
+    // The flags saved by search() go stale as soon as a card shortlists/removes someone or
+    // shows/revokes interest (AJAX) and the page is reloaded, so they are refreshed on every render.
     Person person = resolveCurrentPerson()
     if (person && results) {
       markShortlisted(person, results as List<Map>)
+      markInterested(person, results as List<Map>)
     }
 
     return [searchResult  : results,
@@ -259,6 +263,25 @@ class SearchController {
         log.warn("Could not check shortlist status of person ${row.id} for person ${person.id}: ${e.message}")
       }
       row.shortlisted = shortlisted
+    }
+  }
+
+  /**
+   * Adds interested: true/false to every search-result row, telling whether the
+   * given person has shown interest (and not revoked it) in that profile.
+   * Unlike markShortlisted this is ONE query for the whole list. A failure is
+   * logged and leaves every row "not interested" instead of breaking the page.
+   */
+  private void markInterested(Person person, List<Map> rows) {
+    Set<Long> interestedIds = [] as Set<Long>
+    try {
+      List<Long> ids = (rows?.collect { Map row -> row.id as Long } ?: []) as List<Long>
+      interestedIds = interestService.getInterestedReceiverIds(person, ids)
+    } catch (Exception e) {
+      log.warn("Could not check interest status for person ${person.id}: ${e.message}")
+    }
+    rows?.each { Map row ->
+      row.interested = interestedIds.contains(row.id as Long)
     }
   }
 

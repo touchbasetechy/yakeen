@@ -43,8 +43,21 @@
             <glass2:userCardButton faIcon="heart" tooltip="Shortlist" controller="shortlist"
                                    action="add" altAction="remove" ajax="true"
                                    active="${person.shortlisted ? true : false}"/>
-            <glass2:userCardButton faIcon="hand" tooltip="Show Interest" controller="interest" action="sendAjax"
-                                   ajax="true" altAction="withdrawAjax"/>
+          <%-- Show interest (odd clicks): opens the message modal, then POSTs interest/sendAjax
+               with receiverId + message ONLY when the modal's button is pressed.
+               Revoke interest (even clicks): POSTs interest/withdrawAjax?receiverId=.. at once.
+               person.interested (set by SearchController.markInterested) renders the button in the
+               pink "done" state on load, with the "Revoke interest" tooltip; its first click revokes.
+               Tooltip, colour and click order follow every successful click and the server's
+               "active" answer. --%>
+            <glass2:userCardButton faIcon="hand" tooltip="Show interest" altTooltip="Revoke interest"
+                                   controller="interest" action="sendAjax" altAction="withdrawAjax"
+                                   paramName="receiverId" ajax="true" doneColor="#ff2e7e"
+                                   messageModal="true" modalTitle="Show interest"
+                                   modalLabel="Add a message (optional)"
+                                   modalPlaceholder="Say hello and tell them why you are interested..."
+                                   modalSubmit="Show interest" modalParam="message" modalMaxLength="500"
+                                   active="${person.interested ? true : false}"/>
             <glass2:userCardButton faIcon="heart" tooltip="Block Profile" controller="interest" action="add"/>
           </glass2:userCard>
         </g:each>
