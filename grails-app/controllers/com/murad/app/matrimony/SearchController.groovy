@@ -15,6 +15,7 @@ class SearchController {
   def additionalSpouseDetailsService
   def countriesService
   def springSecurityService
+  def shortlistService
 
   @Secured(['ROLE_USER'])
   def index() {
@@ -68,6 +69,9 @@ class SearchController {
       return
     }
 
+    // Flag every result the current person has already shortlisted (row.shortlisted = true/false)
+    markShortlisted(person, result.results as List<Map>)
+
     // The results page is a separate request, so keep what it needs in the session
     session.searchResult = result.results
     session.searchWarnings = result.warnings
@@ -90,7 +94,16 @@ class SearchController {
   @Secured(['ROLE_USER'])
   def searchResults() {
     // Always give the view a list: a null here caused searchResult.size() to blow up the page
-    return [searchResult  : (session.searchResult ?: []),
+    List results = (session.searchResult ?: []) as List
+
+    // The flags saved by search() go stale as soon as a card shortlists/removes someone
+    // (AJAX) and the page is reloaded, so they are refreshed on every render.
+    Person person = resolveCurrentPerson()
+    if (person && results) {
+      markShortlisted(person, results as List<Map>)
+    }
+
+    return [searchResult  : results,
             searchWarnings: (session.searchWarnings ?: []),
             religions     : religionService.getReligionsWithCaste()]
   }
@@ -223,6 +236,31 @@ class SearchController {
   }
 
   // ── helpers ──────────────────────────────────────────────────────────────
+
+  /**
+   * Adds shortlisted: true/false to every search-result row, telling whether the
+   * given person has shortlisted that profile. The rows are plain maps (they live
+   * in the HTTP session), so the flag is just one more key for the view.
+   *
+   * Person.load(id) builds an id-only proxy, so no extra Person SELECT is issued
+   * per row; the only query per row is the one inside isShortlisted(). A failure
+   * on one row is logged and leaves that row "not shortlisted" instead of
+   * breaking the whole search.
+   */
+  private void markShortlisted(Person person, List<Map> rows) {
+    rows?.each { Map row ->
+      boolean shortlisted = false
+      try {
+        Long targetId = row.id as Long
+        if (targetId != null) {
+          shortlisted = shortlistService.isShortlisted(person, Person.load(targetId)) as boolean
+        }
+      } catch (Exception e) {
+        log.warn("Could not check shortlist status of person ${row.id} for person ${person.id}: ${e.message}")
+      }
+      row.shortlisted = shortlisted
+    }
+  }
 
   /**
    * Sends a JSON body with the given HTTP status, via respond().

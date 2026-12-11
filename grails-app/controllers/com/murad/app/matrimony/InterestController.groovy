@@ -101,10 +101,8 @@ class InterestController {
    */
   def sendAjax() {
     def result = interestService.sendInterest(params.long('receiverId'), params.message)
-    render(contentType: 'application/json') {
-      success = result.success
-      message = result.message
-    }
+
+    respond([success: result.success, message: result.message], formats: ['json'])
   }
 
   /**
@@ -114,9 +112,15 @@ class InterestController {
     InterestStatus response = params.response as InterestStatus
     def result = interestService.respondToInterest(params.long('id'), response)
 
-    render(contentType: 'application/json') {
-      success = result.success
-      message = result.message
-    }
+    respond([success: result.success, message: result.message], formats: ['json'])
+  }
+
+  /**
+   * AJAX endpoint to withdraw sent interest
+   */
+  def withdrawAjax() {
+    def result = interestService.withdrawInterest(params.long('id'))
+
+    respond([success: result.success, message: result.message], formats: ['json'])
   }
 }

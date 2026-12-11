@@ -75,6 +75,43 @@
       <glass:cardBtn label="Sign Out" variant="cosmic" faIcon="fa-solid fa-right-from-bracket" type="submit"/>
     </g:form>
   </li>
+  <li>
+    %{--    <ul class="navbar-nav ms-auto align-items-center gap-2">--}%
+
+    <%-- The dropdown renders as an <li>, so it goes straight into the navbar <ul>.
+         count is optional: when omitted it is the number of unread="true" items. --%>
+    <ntf:dropdown id="notifMenu" title="Notifications"
+                  allController="notification" allAction="index" allLabel="View all notifications">
+
+    <%-- 1. normal link: /u/{currentSlot}/interest/received  (or /interest/received without a slot) --%>
+      <ntf:item controller="interest" action="received"
+                label="New interest received" description="Aisha Khan showed interest in your profile"
+                time="2m" unread="true"/>
+
+    <%-- 2. link with query params --%>
+      <ntf:item controller="spouseprofile" action="readSpouseProfile" params="[id: 7]"
+                label="Profile viewed" description="Omar Siddiqui viewed your profile"
+                time="1h" unread="true"/>
+
+    <%-- 3. ajax link: fetch() on click, the HTML answer is injected into #detailPane --%>
+      <ntf:item controller="notification" action="detail" params="[id: 3]"
+                isAjax="true" ajaxTarget="#detailPane"
+                label="Shortlist update" description="Your shortlist was refreshed"
+                time="3h" unread="true"/>
+
+    <%-- 4. already read (no unread attribute), custom icon class, description from the tag body --%>
+      <ntf:item controller="chat" action="open" params="[id: 9]" icon="fa-solid fa-message"
+                label="Message from Zaid" time="Yesterday">Assalamu alaikum, thank you for your interest.</ntf:item>
+
+    %{--      <%-- 5. dynamic list from the controller model (notifications) --%>--}%
+    %{--        <g:each in="${notifications}" var="n">--}%
+    %{--          <ntf:item controller="notification" action="show" params="[id: n.id]"--}%
+    %{--                    label="${n.title}" description="${n.summary}"--}%
+    %{--                    time="${n.timeAgo}" unread="${!n.read}"/>--}%
+    %{--        </g:each>--}%
+    </ntf:dropdown>
+    %{--    </ul>--}%
+  </li>
 </glass:navbar>
 
 <header>

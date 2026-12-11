@@ -39,7 +39,7 @@ package com.matrimony
  *   - Honors prefers-color-scheme, [data-theme], prefers-reduced-motion and forced-colors.
  *   - CSS and JS are written once per request even when several carousels are on a page.
  */
-class DailyRecommendationsTagLib {
+class DailyRecomendationsTagLib {
 
   static namespace = 'mat'
   // Every dynamic value is encoded explicitly through h()

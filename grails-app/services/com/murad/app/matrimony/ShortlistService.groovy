@@ -3,6 +3,16 @@ package com.murad.app.matrimony
 import grails.gorm.PagedResultList
 import grails.gorm.transactions.Transactional
 
+/**
+ * Every mutating method returns a Map with:
+ *   success : boolean
+ *   code    : machine-readable outcome, mapped to an HTTP status by ShortlistController
+ *   message : text that is safe to show to the user
+ *
+ * Codes: ADDED, REMOVED, UPDATED, CLEARED (success)
+ *        INVALID_REQUEST, NOT_FOUND, ALREADY_SHORTLISTED, SELF_SHORTLIST,
+ *        VALIDATION_FAILED, ERROR (failure)
+ */
 @Transactional
 class ShortlistService {
 
@@ -10,15 +20,19 @@ class ShortlistService {
    * Add a user to current user's shortlist
    */
   def addToShortlist(Person currentUser, Person userToShortlist, String notes = null) {
-    try {
-      // Check if already shortlisted
-      if (isShortlisted(currentUser, userToShortlist)) {
-        return [success: false, message: 'Profile is already in your shortlist']
-      }
+    if (!currentUser || !userToShortlist) {
+      return [success: false, code: 'INVALID_REQUEST', message: 'Both profiles are required to shortlist someone']
+    }
 
+    try {
       // Check if trying to shortlist self
       if (currentUser.id == userToShortlist.id) {
-        return [success: false, message: 'You cannot shortlist your own profile']
+        return [success: false, code: 'SELF_SHORTLIST', message: 'You cannot shortlist your own profile']
+      }
+
+      // Check if already shortlisted
+      if (isShortlisted(currentUser, userToShortlist)) {
+        return [success: false, code: 'ALREADY_SHORTLISTED', message: 'Profile is already in your shortlist']
       }
 
       Shortlist shortlist = new Shortlist(
@@ -27,14 +41,19 @@ class ShortlistService {
         notes: notes
       )
 
-      if (shortlist.save(flush: true)) {
-        return [success: true, message: 'Profile added to shortlist successfully', shortlist: shortlist]
+      if (shortlist.validate() && shortlist.save(flush: true)) {
+        return [success: true, code: 'ADDED', message: 'Profile added to shortlist successfully', shortlist: shortlist]
       } else {
-        return [success: false, message: 'Failed to add profile to shortlist', errors: shortlist.errors]
+        return [
+          success: false,
+          code   : 'VALIDATION_FAILED',
+          message: 'Failed to add profile to shortlist',
+          errors : shortlist.errors.fieldErrors.collect { [field: it.field, code: it.code] }
+        ]
       }
     } catch (Exception e) {
       log.error("Error adding to shortlist: ${e.message}", e)
-      return [success: false, message: 'An error occurred while adding to shortlist']
+      return [success: false, code: 'ERROR', message: 'An error occurred while adding to shortlist']
     }
   }
 
@@ -46,13 +65,13 @@ class ShortlistService {
       Shortlist shortlist = Shortlist.findByUserAndShortlistedUser(currentUser, userToRemove)
       if (shortlist) {
         shortlist.delete(flush: true)
-        return [success: true, message: 'Profile removed from shortlist successfully']
+        return [success: true, code: 'REMOVED', message: 'Profile removed from shortlist successfully']
       } else {
-        return [success: false, message: 'Profile not found in shortlist']
+        return [success: false, code: 'NOT_FOUND', message: 'Profile not found in shortlist']
       }
     } catch (Exception e) {
       log.error("Error removing from shortlist: ${e.message}", e)
-      return [success: false, message: 'An error occurred while removing from shortlist']
+      return [success: false, code: 'ERROR', message: 'An error occurred while removing from shortlist']
     }
   }
 
@@ -139,16 +158,24 @@ class ShortlistService {
   def updateShortlistNotes(Person currentUser, Person shortlistedUser, String newNotes) {
     try {
       Shortlist shortlist = Shortlist.findByUserAndShortlistedUser(currentUser, shortlistedUser)
-      if (shortlist) {
-        shortlist.notes = newNotes
-        shortlist.save(flush: true)
-        return [success: true, message: 'Notes updated successfully']
+      if (!shortlist) {
+        return [success: false, code: 'NOT_FOUND', message: 'Profile not found in shortlist']
+      }
+
+      shortlist.notes = newNotes
+      if (shortlist.save(flush: true)) {
+        return [success: true, code: 'UPDATED', message: 'Notes updated successfully']
       } else {
-        return [success: false, message: 'Profile not found in shortlist']
+        return [
+          success: false,
+          code   : 'VALIDATION_FAILED',
+          message: 'Notes could not be saved',
+          errors : shortlist.errors.fieldErrors.collect { [field: it.field, code: it.code] }
+        ]
       }
     } catch (Exception e) {
       log.error("Error updating shortlist notes: ${e.message}", e)
-      return [success: false, message: 'An error occurred while updating notes']
+      return [success: false, code: 'ERROR', message: 'An error occurred while updating notes']
     }
   }
 
@@ -161,10 +188,10 @@ class ShortlistService {
         user == currentUser
       }.deleteAll()
 
-      return [success: true, message: "Cleared ${deletedCount} profiles from shortlist"]
+      return [success: true, code: 'CLEARED', message: "Cleared ${deletedCount} profiles from shortlist"]
     } catch (Exception e) {
       log.error("Error clearing shortlist: ${e.message}", e)
-      return [success: false, message: 'An error occurred while clearing shortlist']
+      return [success: false, code: 'ERROR', message: 'An error occurred while clearing shortlist']
     }
   }
 }
