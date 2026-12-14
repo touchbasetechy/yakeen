@@ -19,7 +19,7 @@ class DBoardController {
 
   @Secured(['ROLE_USER'])
   def index() {
-    Person person = request.getAttribute('currentPerson')
+    Person person = request.getAttribute('currentPerson') as Person
 
     def oldSignedInTime = SignInLog.where {
       user == person && status == "Offline" && loggedOutAt != null

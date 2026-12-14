@@ -1,5 +1,6 @@
 package com.murad.app.matrimony.config
 
+import com.murad.app.matrimony.chat.TransientChatException
 import groovy.util.logging.Slf4j
 import org.aopalliance.aop.Advice
 import org.springframework.amqp.core.*
@@ -15,6 +16,7 @@ import org.springframework.beans.factory.annotation.Value
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.retry.backoff.ExponentialBackOffPolicy
+import org.springframework.retry.policy.SimpleRetryPolicy
 
 /**
  * RabbitMQ topology + production hardening for the chat module.
@@ -164,8 +166,15 @@ class RabbitConfig {
 
   @Bean
   Advice chatRetryInterceptor(ExponentialBackOffPolicy chatBackOffPolicy) {
+    Map<Class<? extends Throwable>, Boolean> retryable = [(TransientChatException): true]
+
+    // 5 attempts, retry only TransientChatException, look through wrapped causes
+    // (the container wraps exceptions in ListenerExecutionFailedException),
+    // and don't retry anything else.
+    SimpleRetryPolicy policy = new SimpleRetryPolicy(5, retryable, true, false)
+
     RetryInterceptorBuilder.stateless()
-      .maxAttempts(5)
+      .retryPolicy(policy)
       .backOffPolicy(chatBackOffPolicy)
       .recoverer(new RejectAndDontRequeueRecoverer())
       .build()

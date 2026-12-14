@@ -1,44 +1,56 @@
 package com.murad.app.matrimony.chat
 
-import com.rabbitmq.client.Channel
+import com.murad.app.matrimony.ChatMessage
+import com.murad.app.matrimony.ChatService
+import com.murad.app.matrimony.config.RabbitConfig
+import com.murad.app.matrimony.websocket.ChatEvent
+import com.murad.app.matrimony.websocket.ChatRooms
 import groovy.util.logging.Slf4j
-import org.springframework.amqp.core.Message
 import org.springframework.amqp.rabbit.annotation.RabbitListener
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.dao.DataAccessResourceFailureException
+import org.springframework.dao.TransientDataAccessException
+import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Component
 
 /**
- * Consumes chat.queue (declared in RabbitConfig). Uses the chatListenerContainerFactory
- * so messages get the retry/backoff -> DLQ behavior on persistent failures, on top of
- * manual ack mode configured via spring.rabbitmq.listener.simple.* in application.yml.
+ * Container uses AcknowledgeMode.AUTO (see RabbitConfig patch): returning normally = ack,
+ * throwing = the retry interceptor decides. TransientChatException is retried with
+ * backoff; any other exception is dead-lettered immediately. No manual basicAck/Nack,
+ * which would double-ack against the container and kill the channel.
  */
 @Slf4j
 @Component
 class ChatMessageConsumer {
 
-    @RabbitListener(queues = "chat.queue", containerFactory = "chatListenerContainerFactory")
-    void receive(Map payload, Message message, Channel channel) {
-        long tag = message.messageProperties.deliveryTag
-        try {
-            process(payload)
-            channel.basicAck(tag, false)
-        } catch (TransientChatException e) {
-            log.warn("Transient failure processing chat message, will retry: {}", e.message)
-            // Retry/backoff is handled by the chatRetryInterceptor advice chain on the
-            // listener container — rethrow so the container's retry logic can intercept it
-            // rather than nacking here, which would bypass the interceptor entirely.
-            throw e
-        } catch (Exception e) {
-            log.error("Permanent failure processing chat message, routing to DLQ", e)
-            channel.basicNack(tag, false, false) // false,false = don't requeue -> goes to DLX/DLQ
-        }
+  @Autowired
+  ChatService chatService
+  @Autowired
+  SimpMessagingTemplate brokerTemplate
+
+  @RabbitListener(queues = RabbitConfig.QUEUE, containerFactory = 'chatListenerContainerFactory')
+  void receive(Map payload) {
+    try {
+      process(payload)
+    } catch (TransientDataAccessException | DataAccessResourceFailureException e) {
+      throw new TransientChatException("Database unavailable: ${e.message}", e)
+    }
+  }
+
+  private void process(Map payload) {
+    String roomId = payload.roomId as String
+    Long senderId = payload.senderId as Long
+
+    if (!ChatRooms.isParticipant(roomId, senderId)) {
+      throw new IllegalArgumentException("Sender ${senderId} is not in room ${roomId}")  // -> DLQ
     }
 
-    private void process(Map payload) {
-        // business logic: persist message, broadcast to STOMP subscribers, etc.
-    }
-}
+    ChatMessage saved = chatService.saveMessage(payload.messageUuid as String, roomId, senderId, payload.content as String)
+    ChatEvent event = chatService.toEvent(saved)
 
-class TransientChatException extends RuntimeException {
-    TransientChatException(String msg) { super(msg) }
-    TransientChatException(String msg, Throwable cause) { super(msg, cause) }
+    // everyone viewing the room
+    brokerTemplate.convertAndSend("/topic/chat.${roomId}".toString(), event)
+    // unread badge / toast for the recipient wherever they are in the app
+    brokerTemplate.convertAndSendToUser(saved.receiverId.toString(), '/queue/chat.notify', event)
+  }
 }

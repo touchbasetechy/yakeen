@@ -1,40 +1,27 @@
 package com.murad.app.matrimony
 
-import grails.gorm.annotation.Entity
-import groovy.transform.ToString
-
-@Entity
-@ToString(includes = ['id', 'sender', 'roomId', 'content'])
 class ChatMessage {
 
-  String sender             // username of sender
-  String senderDisplayName
-  String roomId             // logical chat-room identifier
-  String content            // message body
-  String messageType = 'TEXT'   // FIX: default set here on the field, NOT in constraints
+  String messageUuid        // idempotency key: a Rabbit retry must not insert twice
+  String roomId
+  Long senderId
+  Long receiverId
+  String content
+  String messageType = 'TEXT'
   Date dateCreated
-  Date lastUpdated
-  Boolean deleted = false
 
   static constraints = {
-    sender blank: false, maxSize: 100
-    senderDisplayName blank: true, nullable: true, maxSize: 150
-    roomId blank: false, maxSize: 100
-    content blank: false, maxSize: 4000
-    messageType blank: false, inList: ['TEXT', 'IMAGE', 'SYSTEM']
-    // FIX: removed defaultValue: 'TEXT' — 'defaultValue' is not a valid Grails
-    //      constraint; GORM passes it raw to PostgreSQL as a DEFAULT expression,
-    //      where 'TEXT' is interpreted as a column reference, not a string literal,
-    //      causing: ERROR: cannot use column reference in DEFAULT expression
-    deleted nullable: false
+    messageUuid blank: false, unique: true, maxSize: 36
+    roomId blank: false, maxSize: 40
+    senderId nullable: false
+    receiverId nullable: false
+    content blank: false, maxSize: 2000
+    messageType inList: ['TEXT', 'SYSTEM']
   }
 
   static mapping = {
     table 'chat_message'
-    content type: 'text'
-    dateCreated index: true
-    roomId index: true
-    sort 'dateCreated'
-    order 'asc'
+    version false
+    roomId index: 'chat_message_room_idx'
   }
 }

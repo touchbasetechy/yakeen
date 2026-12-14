@@ -4,6 +4,7 @@ import com.app.matrimony.CustomSecurityDebugFilter
 import com.app.matrimony.JwtAuthenticationFilter
 import com.app.matrimony.StartupDataListener
 import com.murad.app.matrimony.*
+import com.murad.app.matrimony.chat.ChatMessagePublisherService
 import com.murad.app.matrimony.config.WebSocketConfig
 import org.springframework.boot.web.servlet.FilterRegistrationBean
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder
@@ -16,6 +17,9 @@ beans = {
   dbHealthInterceptor(DbHealthInterceptor) {
     dbConnectivityStartupChecker = ref('dbConnectivityStartupChecker')
   }
+
+  chatMessagePublisherService(ChatMessagePublisherService) { bean -> bean.autowire = 'byType' }
+  chatWebSocketController(ChatWebSocketController)
 
   fallbackServerCleanupListener(FallbackServerCleanupListener)
 
@@ -34,7 +38,6 @@ beans = {
   jwtAuthenticationFilter(JwtAuthenticationFilter) {
     jwtTokenService = ref('jwtTokenService')
   }
-
   jwtFilterRegistration(FilterRegistrationBean) {
     filter = ref('jwtAuthenticationFilter')
     urlPatterns = ['/api/*']

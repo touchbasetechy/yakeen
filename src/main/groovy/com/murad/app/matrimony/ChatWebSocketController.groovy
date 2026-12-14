@@ -1,7 +1,9 @@
 package com.murad.app.matrimony
 
+import com.murad.app.matrimony.chat.ChatMessagePublisherService
 import com.murad.app.matrimony.websocket.ChatEvent
 import com.murad.app.matrimony.websocket.ChatPayload
+import com.murad.app.matrimony.websocket.ChatRooms
 import groovy.util.logging.Slf4j
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.messaging.handler.annotation.MessageMapping
@@ -9,16 +11,19 @@ import org.springframework.messaging.handler.annotation.Payload
 import org.springframework.messaging.simp.SimpMessagingTemplate
 import org.springframework.stereotype.Controller
 
+import java.security.Principal
+import java.time.Instant
+
 /**
- * STOMP WebSocket controller.
+ * STOMP controller. Keep it in src/main/groovy (NOT grails-app/controllers) so Grails
+ * does not treat it as a web controller subject to @Secured / rejectIfNoRule.
  *
- * Clients publish to:  /app/chat.send          → persists & broadcasts message
- *                      /app/chat.join           → broadcasts join event
- *                      /app/chat.leave          → broadcasts leave event
- *                      /app/chat.typing         → broadcasts typing indicator
- *                      /app/chat.stopTyping     → clears typing indicator
+ * Client publishes to /app/chat.{send|join|leave|typing|stopTyping},
+ * subscribes to /topic/chat.{roomId} and /user/queue/chat.notify.
  *
- * Clients subscribe to: /topic/chat.{roomId}
+ * The sender is ALWAYS taken from the authenticated Principal, never from the payload.
+ * Messages go through RabbitMQ (durable, retried, DLQ) and are persisted + broadcast by
+ * ChatMessageConsumer. Ephemeral events (typing/presence) are broadcast directly.
  */
 @Controller
 @Slf4j
@@ -27,67 +32,72 @@ class ChatWebSocketController {
   @Autowired
   ChatService chatService
   @Autowired
+  ChatMessagePublisherService publisher
+  @Autowired
   SimpMessagingTemplate brokerTemplate
 
   @MessageMapping('/chat.send')
-  void sendMessage(@Payload ChatPayload payload) {
-    log.debug "chat.send from=${payload.sender} room=${payload.roomId}"
-    def saved = chatService.saveMessage(payload)
-    def event = chatService.buildEvent(payload, saved)
-    brokerTemplate.convertAndSend("/topic/chat.${payload.roomId}", event)
+  void sendMessage(@Payload ChatPayload payload, Principal principal) {
+    Long me = principal?.name as Long
+    if (!allowed(payload?.roomId, me)) return
+
+    String content = payload.content?.trim()
+    if (!content) return
+    if (content.length() > ChatService.MAX_LENGTH) content = content.substring(0, ChatService.MAX_LENGTH)
+
+    publisher.publish([
+      messageUuid: UUID.randomUUID().toString(),
+      roomId     : payload.roomId,
+      senderId   : me,
+      content    : content
+    ])
   }
 
   @MessageMapping('/chat.join')
-  void joinRoom(@Payload ChatPayload payload) {
-    log.debug "chat.join from=${payload.sender} room=${payload.roomId}"
-    def event = ChatEvent.presence(
-      payload.sender,
-      payload.senderDisplayName ?: payload.sender,
-      payload.roomId, 'JOIN', nowIso()
-    )
-    brokerTemplate.convertAndSend("/topic/chat.${payload.roomId}", event)
+  void joinRoom(@Payload ChatPayload payload, Principal principal) {
+    presence(payload, principal, 'JOIN')
   }
 
   @MessageMapping('/chat.leave')
-  void leaveRoom(@Payload ChatPayload payload) {
-    log.debug "chat.leave from=${payload.sender} room=${payload.roomId}"
-    def event = ChatEvent.presence(
-      payload.sender,
-      payload.senderDisplayName ?: payload.sender,
-      payload.roomId, 'LEAVE', nowIso()
-    )
-    brokerTemplate.convertAndSend("/topic/chat.${payload.roomId}", event)
+  void leaveRoom(@Payload ChatPayload payload, Principal principal) {
+    presence(payload, principal, 'LEAVE')
   }
 
   @MessageMapping('/chat.typing')
-  void typing(@Payload ChatPayload payload) {
-    def event = new ChatEvent(
-      sender: payload.sender,
-      senderDisplayName: payload.senderDisplayName ?: payload.sender,
-      roomId: payload.roomId,
-      eventType: 'TYPING',
-      messageType: 'SYSTEM',
-      content: '',
-      timestamp: nowIso()
-    )
-    brokerTemplate.convertAndSend("/topic/chat.${payload.roomId}", event)
+  void typing(@Payload ChatPayload payload, Principal principal) {
+    ephemeral(payload, principal, 'TYPING')
   }
 
   @MessageMapping('/chat.stopTyping')
-  void stopTyping(@Payload ChatPayload payload) {
-    def event = new ChatEvent(
-      sender: payload.sender,
-      senderDisplayName: payload.senderDisplayName ?: payload.sender,
-      roomId: payload.roomId,
-      eventType: 'STOP_TYPING',
-      messageType: 'SYSTEM',
-      content: '',
-      timestamp: nowIso()
-    )
-    brokerTemplate.convertAndSend("/topic/chat.${payload.roomId}", event)
+  void stopTyping(@Payload ChatPayload payload, Principal principal) {
+    ephemeral(payload, principal, 'STOP_TYPING')
   }
 
-  private static String nowIso() {
-    new Date().format("yyyy-MM-dd'T'HH:mm:ss'Z'")
+  // ── helpers ─────────────────────────────────────────────────────
+
+  private void presence(ChatPayload payload, Principal principal, String type) {
+    Long me = principal?.name as Long
+    if (!allowed(payload?.roomId, me)) return
+    String name = chatService.displayName(me)
+    brokerTemplate.convertAndSend(topic(payload.roomId),
+      ChatEvent.presence(me.toString(), name, payload.roomId, type, Instant.now().toString()))
   }
+
+  private void ephemeral(ChatPayload payload, Principal principal, String type) {
+    Long me = principal?.name as Long
+    if (!allowed(payload?.roomId, me)) return
+    brokerTemplate.convertAndSend(topic(payload.roomId), new ChatEvent(
+      sender: me.toString(), roomId: payload.roomId, content: '',
+      messageType: 'SYSTEM', eventType: type, timestamp: Instant.now().toString()))
+  }
+
+  private boolean allowed(String roomId, Long me) {
+    if (!ChatRooms.isParticipant(roomId, me)) {
+      log.warn("Rejected chat frame: user={} room={}", me, roomId)
+      return false
+    }
+    chatService.canChat(me, ChatRooms.otherParticipant(roomId, me))
+  }
+
+  private static String topic(String roomId) { "/topic/chat.${roomId}".toString() }
 }

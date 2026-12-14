@@ -9,6 +9,13 @@ info:
 
 app:
   baseUrl: "http://localhost:8080"
+  nginx:
+    check:
+      enabled: true
+      host: localhost
+      port: 8080
+      healthUrl: http://localhost:8080/
+      failOnDown: true   # true = abort startup if nginx is down
 
 geoip:
   database:
@@ -205,6 +212,8 @@ grails:
       controllerAnnotations:
         staticRules:
           - pattern: '/assets/**'
+            access: [ 'permitAll' ]
+          - pattern: '/error'
             access: [ 'permitAll' ]
           - pattern: '/**/js/**'
             access: [ 'permitAll' ]

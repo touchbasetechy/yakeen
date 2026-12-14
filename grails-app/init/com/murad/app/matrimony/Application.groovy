@@ -3,12 +3,15 @@ package com.murad.app.matrimony
 import com.sun.net.httpserver.HttpServer
 import grails.boot.GrailsApp
 import grails.boot.config.GrailsAutoConfiguration
+import grails.core.GrailsApplication
+import groovy.util.logging.Slf4j
 
 import java.sql.DriverManager
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
+@Slf4j
 class Application extends GrailsAutoConfiguration {
 
   static final int FALLBACK_PORT = 8081
@@ -16,18 +19,159 @@ class Application extends GrailsAutoConfiguration {
 
   static HttpServer fallbackServer
   static ScheduledExecutorService retryExecutor
+  static GrailsApplication grailsApplication
+  static NginxStatusService nginxStatusServicea
 
   static void main(String[] args) {
+    waitForInternet()
+    waitForNginx()          // blocks until nginx is reachable (or gives up)
+
     if (isDbReachable()) {
       System.setProperty('server.port', GRAILS_PORT as String)
       GrailsApp.run(Application, args)
-      switchNginxUpstream('grails') // tell nginx to point at Grails immediately
+      switchNginxUpstream('grails')
     } else {
       println "DB unreachable at startup — serving static fallback page."
       startFallbackServer()
       switchNginxUpstream('fallback')
       scheduleRetries(args)
     }
+  }
+
+  /** Internet is considered up if ANY probe endpoint accepts a TCP connection. */
+  private static boolean isInternetReachable(int timeoutMs = 2000) {
+    // host:port pairs; IPs are used so this works even when DNS is down
+    List<List> probes = [
+      ['1.1.1.1', 53],      // Cloudflare DNS
+      ['8.8.8.8', 53],      // Google DNS
+      ['9.9.9.9', 53],      // Quad9 DNS
+      ['1.1.1.1', 443]      // Cloudflare HTTPS
+    ]
+    for (List p : probes) {
+      Socket s = new Socket()
+      try {
+        s.connect(new InetSocketAddress((String) p[0], (int) p[1]), timeoutMs)
+        return true
+      } catch (IOException ignored) {
+        // try next probe
+      } finally {
+        try {
+          s.close()
+        } catch (IOException ignored) {
+        }
+      }
+    }
+    return false
+  }
+
+  /**
+   * Polls until internet is reachable, then returns so startup continues.
+   * app.internet.check.enabled:         true/false (default true)
+   * app.internet.check.intervalSeconds: delay between attempts (default 5)
+   * app.internet.check.timeoutSeconds:  0 = wait forever (default), >0 = give up and exit(1)
+   */
+  private static void waitForInternet() {
+    boolean enabled = setting('app.internet.check.enabled', 'APP_INTERNET_CHECK_ENABLED', 'true').toBoolean()
+    if (!enabled) {
+      println 'Internet startup check disabled'
+      return
+    }
+
+    long interval = setting('app.internet.check.intervalSeconds', 'APP_INTERNET_CHECK_INTERVAL', '5').toLong()
+    long maxWaitSec = setting('app.internet.check.timeoutSeconds', 'APP_INTERNET_CHECK_TIMEOUT', '0').toLong()
+
+    long start = System.currentTimeMillis()
+    int attempt = 0
+
+    while (!isInternetReachable()) {
+      attempt++
+      long waited = (System.currentTimeMillis() - start).intdiv(1000)
+
+      if (maxWaitSec > 0 && waited >= maxWaitSec) {
+        String msg = "Internet still not available after ${waited}s. Aborting startup."
+        log.error(msg)
+        System.err.println(msg)
+        System.exit(1)
+      }
+
+      println "Waiting for internet connectivity (attempt ${attempt}, ${waited}s elapsed)..."
+      try {
+        Thread.sleep(interval * 1000)
+      } catch (InterruptedException ie) {
+        Thread.currentThread().interrupt()
+        System.err.println('Interrupted while waiting for internet. Aborting startup.')
+        System.exit(1)
+      }
+    }
+
+    println attempt == 0 ?
+      'Internet connectivity OK. Continuing startup.' :
+      "Internet is back after ${attempt} failed attempt(s). Continuing startup."
+  }
+
+  /** Reads a setting from -D system property, then env var, then default. */
+  private static String setting(String prop, String env, String d) {
+    System.getProperty(prop) ?: System.getenv(env) ?: d
+  }
+
+  private static boolean isNginxReachable(String host, int port, int timeoutMs = 1500) {
+    Socket s = new Socket()
+    try {
+      s.connect(new InetSocketAddress(host, port), timeoutMs)
+      return true
+    } catch (IOException ignored) {
+      return false
+    } finally {
+      try {
+        s.close()
+      } catch (IOException ignored) {
+      }
+    }
+  }
+
+  /**
+   * Polls nginx until it accepts connections, then returns so startup continues.
+   * app.nginx.check.timeoutSeconds: 0 = wait forever (default), >0 = give up and exit(1).
+   * app.nginx.check.intervalSeconds: delay between attempts (default 3).
+   */
+  private static void waitForNginx() {
+    boolean enabled = setting('app.nginx.check.enabled', 'APP_NGINX_CHECK_ENABLED', 'true').toBoolean()
+    if (!enabled) {
+      println 'Nginx startup check disabled'
+      return
+    }
+
+    String host = setting('app.nginx.check.host', 'APP_NGINX_CHECK_HOST', 'localhost')
+    int port = setting('app.nginx.check.port', 'APP_NGINX_CHECK_PORT', '8080').toInteger()
+    long interval = setting('app.nginx.check.intervalSeconds', 'APP_NGINX_CHECK_INTERVAL', '3').toLong()
+    long maxWaitSec = setting('app.nginx.check.timeoutSeconds', 'APP_NGINX_CHECK_TIMEOUT', '0').toLong()
+
+    long start = System.currentTimeMillis()
+    int attempt = 0
+
+    while (!isNginxReachable(host, port)) {
+      attempt++
+      long waited = (System.currentTimeMillis() - start).intdiv(1000)
+
+      if (maxWaitSec > 0 && waited >= maxWaitSec) {
+        String msg = "Nginx still not reachable on ${host}:${port} after ${waited}s. Aborting startup."
+        log.error(msg)
+        System.err.println(msg)
+        System.exit(1)
+      }
+
+      // print every attempt to the console (ROOT logger is ERROR, so log.info would be hidden)
+      println "Waiting for nginx on ${host}:${port} (attempt ${attempt}, ${waited}s elapsed)..."
+      try {
+        Thread.sleep(interval * 1000)
+      } catch (InterruptedException ie) {
+        Thread.currentThread().interrupt()
+        System.err.println('Interrupted while waiting for nginx. Aborting startup.')
+        System.exit(1)
+      }
+    }
+
+    println "Nginx is reachable on ${host}:${port} after ${attempt} failed attempt(s). Continuing startup."
   }
 
   static boolean isDbReachable() {

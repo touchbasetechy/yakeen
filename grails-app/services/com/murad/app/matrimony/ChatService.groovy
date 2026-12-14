@@ -1,83 +1,69 @@
 package com.murad.app.matrimony
 
 import com.murad.app.matrimony.websocket.ChatEvent
-import com.murad.app.matrimony.websocket.ChatPayload
+import com.murad.app.matrimony.websocket.ChatRooms
 import grails.gorm.transactions.Transactional
-import groovy.util.logging.Slf4j
 
-@Slf4j
 @Transactional
 class ChatService {
 
-  // ── persistence ──────────────────────────────────────────────────────────
+  static final int MAX_LENGTH = 2000
 
-  ChatMessage saveMessage(ChatPayload payload) {
-    def msg = new ChatMessage(
-      sender: payload.sender,
-      senderDisplayName: payload.senderDisplayName ?: payload.sender,
-      roomId: payload.roomId,
-      content: payload.content,
-      messageType: payload.messageType ?: 'TEXT'
-    )
-    if (!msg.save(flush: true)) {
-      log.warn "ChatMessage save failed: ${msg.errors}"
-    }
-    msg
+  /** Hook for business rules (mutual interest, blocked users, premium only...). */
+  boolean canChat(Long userA, Long userB) {
+    userA != null && userB != null && userA != userB
   }
 
-  @Transactional(readOnly = true)
-  List<ChatMessage> getHistory(String roomId, int max = 50, int offset = 0) {
-    ChatMessage.findAllByRoomIdAndDeleted(roomId, false,
-      [max: max, offset: offset, sort: 'dateCreated', order: 'asc'])
-  }
+  /** Idempotent: a redelivered message returns the row saved the first time. */
+  ChatMessage saveMessage(String messageUuid, String roomId, Long senderId, String content) {
+    ChatMessage existing = ChatMessage.findByMessageUuid(messageUuid)
+    if (existing) return existing
 
-  @Transactional(readOnly = true)
-  List<Map> getHistoryAsEvents(String roomId, int max = 50) {
-    getHistory(roomId, max).collect { ChatMessage m ->
-      [
-        id               : m.id,
-        sender           : m.sender,
-        senderDisplayName: m.senderDisplayName,
-        roomId           : m.roomId,
-        content          : m.content,
-        messageType      : m.messageType,
-        timestamp        : m.dateCreated?.format("yyyy-MM-dd'T'HH:mm:ss'Z'"),
-        eventType        : 'MESSAGE'
-      ]
-    }
-  }
-
-  void softDeleteMessage(Long id, String requestingUser) {
-    def msg = ChatMessage.get(id)
-    if (msg && msg.sender == requestingUser) {
-      msg.deleted = true
-      msg.save(flush: true)
-    }
-  }
-
-  // ── rooms ─────────────────────────────────────────────────────────────────
-
-  @Transactional(readOnly = true)
-  List<ChatRoom> listRooms() {
-    ChatRoom.findAllByPrivateRoom(false, [sort: 'name', order: 'asc'])
-  }
-
-  ChatRoom findOrCreateRoom(String roomId, String name = null) {
-    ChatRoom.findByRoomId(roomId) ?: new ChatRoom(
+    Long receiverId = ChatRooms.otherParticipant(roomId, senderId)
+    new ChatMessage(
+      messageUuid: messageUuid,
       roomId: roomId,
-      name: name ?: roomId.capitalize(),
-      privateRoom: false
-    ).save(flush: true)
+      senderId: senderId,
+      receiverId: receiverId,
+      content: content,
+      messageType: 'TEXT'
+    ).save(failOnError: true, flush: true)
   }
 
-  // ── event factory ─────────────────────────────────────────────────────────
-
-  ChatEvent buildEvent(ChatPayload payload, ChatMessage saved) {
-    ChatEvent.fromPayload(payload, saved?.id,
-      saved?.dateCreated?.format("yyyy-MM-dd'T'HH:mm:ss'Z'") ?: nowIso())
+  /** Oldest-first page of history; pass `before` (a message id) to page backwards. */
+  List<ChatMessage> history(String roomId, Long before = null, int max = 50) {
+    int limit = Math.max(1, Math.min(max, 100))
+    List<ChatMessage> rows = ChatMessage.withCriteria {
+      eq('roomId', roomId)
+      if (before) lt('id', before)
+      order('id', 'desc')
+      maxResults(limit)
+    } as List<ChatMessage>
+    rows.reverse()
   }
 
-  private static String nowIso() {
-    new Date().format("yyyy-MM-dd'T'HH:mm:ss'Z'")
+  String displayName(Long personId) {
+    Person p = personId ? Person.get(personId) : null
+    p ? "${p.firstName} ${p.lastName}".trim() : 'Member'
+  }
+
+  /** STOMP broadcast shape (matches ChatEvent). sender = Person id as string. */
+  ChatEvent toEvent(ChatMessage m) {
+    new ChatEvent(
+      id: m.id,
+      sender: m.senderId.toString(),
+      senderDisplayName: displayName(m.senderId),
+      roomId: m.roomId,
+      content: m.content,
+      messageType: m.messageType,
+      timestamp: m.dateCreated.toInstant().toString(),
+      eventType: 'MESSAGE'
+    )
+  }
+
+  /** Lightweight shape for the REST history endpoint (no per-row name lookup). */
+  Map toMap(ChatMessage m) {
+    [id         : m.id, sender: m.senderId.toString(), roomId: m.roomId, content: m.content,
+     messageType: m.messageType, timestamp: m.dateCreated.toInstant().toString(), eventType: 'MESSAGE']
   }
 }

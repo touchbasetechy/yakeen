@@ -10,6 +10,8 @@ class IdentityResolvingInterceptor {
   IdentityResolvingInterceptor() {
     match(uri: '/u/**').excludes(controller: 'login')
     matchAll().excludes(uri: '/assets/**')
+      .excludes(uri: '/ws/**')                  // SockJS/WebSocket is handled by Spring, never reaches Grails interceptors
+      .excludes(uri: '/chat/**')                // chat is session-authenticated (IS_AUTHENTICATED_FULLY), no slot param
       .excludes(uri: '/user/activate')          // <-- raw path match, works regardless of UrlMappings
       .excludes(controller: 'home', action: ['index'])
       .excludes(controller: 'auth', action: ['login', 'register'])
@@ -20,12 +22,6 @@ class IdentityResolvingInterceptor {
 
   @Secured(['ROLE_ANONYMOUS', 'ROLE_USER', 'ROLE_ADMIN', 'ROLE_SUPER'])
   boolean before() {
-    String uri = request.requestURI
-
-    if (uri == '/user/activate') {
-      return true
-    }
-
     if (controllerName == 'home' && actionName in ['index']) {
       return true
     }
@@ -46,11 +42,10 @@ class IdentityResolvingInterceptor {
       return true
     }
 
-
     Integer slot = params.int('slot')
     if (slot == null) {
 //      redirect(controller: 'auth', action: 'login')
-      return false
+      return deny()
     }
 
     List<LoggedInIdentity> identities = session.loggedInIdentities as List<LoggedInIdentity>
@@ -58,13 +53,13 @@ class IdentityResolvingInterceptor {
 
     if (!identity) {
       //    redirect(controller: 'auth', action: 'login')
-      return false
+      return deny()
     }
 
     Person person = Person.get(identity.personId)
     if (!person) {
       //  redirect(controller: 'auth', action: 'login')
-      return false
+      return deny()
     }
 
     def auth = new UsernamePasswordAuthenticationToken(person, null, person.authorities)
@@ -78,6 +73,12 @@ class IdentityResolvingInterceptor {
     request.setAttribute('currentPerson', person)
 
     true
+  }
+
+  // Blocked requests now return a visible 403 instead of a silent empty 200.
+  private boolean deny() {
+    response.sendError(403)
+    false
   }
 
   @Secured(['ROLE_ANONYMOUS', 'ROLE_USER', 'ROLE_ADMIN', 'ROLE_SUPER'])

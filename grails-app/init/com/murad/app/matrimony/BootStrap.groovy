@@ -1,10 +1,10 @@
 package com.murad.app.matrimony
 
+
 import groovy.util.logging.Slf4j
 
 @Slf4j
 class BootStrap {
-
   def geoLocationService
   def religionService
   def countryCodeService
@@ -21,14 +21,13 @@ class BootStrap {
     // hobbySeedService.seed()
     ticketTypeSeedService.seed()
 //    if (Environment.current == Environment.DEVELOPMENT) {
-    Map result = personSeederService.seed()
-    log.info("PersonSeeder result: created=${result.created}, skipped=${result.skipped}, failed=${result.failed.size()}")
-    if (result.failed) {
-      throw new IllegalStateException("Person seeding failed for ${result.failed.size()} row(s): ${result.failed}")
-    }
+//    Map result = personSeederService.seed()
+//    log.info("PersonSeeder result: created=${result.created}, skipped=${result.skipped}, failed=${result.failed.size()}")
+//    if (result.failed) {
+//      throw new IllegalStateException("Person seeding failed for ${result.failed.size()} row(s): ${result.failed}")
+//    }
 //    }
   }
-
 
   def destroy = {
     geoLocationService.shutdown()

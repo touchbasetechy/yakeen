@@ -645,6 +645,53 @@
     background: rgba(255, 255, 255, 0.15);
     transform: scale(1.08);
   }
+
+  /* ── Chat: active chip, unread badges ── */
+  .user-chip {
+    position: relative;
+    transition: background .2s, border-color .2s;
+  }
+
+  .user-chip:hover {
+    background: rgba(255, 255, 255, .14);
+  }
+
+  .user-chip.active {
+    background: linear-gradient(135deg, rgba(102, 126, 234, .45), rgba(118, 75, 162, .45));
+    border-color: rgba(102, 126, 234, .6);
+    color: #fff;
+  }
+
+  .chat-unread-badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    background: #ef4444;
+    color: #fff;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+  }
+
+  .user-chip .chat-unread-badge {
+    margin-left: 2px;
+  }
+
+  #chatFabWrap {
+    position: fixed;
+    bottom: 2rem;
+    right: 2rem;
+    z-index: 998;
+  }
+
+  #chatFabBadge {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    box-shadow: 0 0 0 2px rgba(10, 10, 25, .9);
+  }
   </style>
 </head>
 
@@ -911,8 +958,9 @@
   </div>
 
   <!-- Chat FAB -->
-  <div style="position: fixed; bottom: 2rem; right: 2rem; z-index: 998;">
+  <div id="chatFabWrap">
     <glass:modernBtn text="Chat" icon="fas fa-comments" variant="gradient" size="lg" id="openButton" pulse="true"/>
+    <span id="chatFabBadge" class="chat-unread-badge" hidden></span>
   </div>
 
 </div>
@@ -959,7 +1007,7 @@
       <div style="display:flex;gap:6px;">
         <!-- Online users toggle -->
         <div class="chat-icon-btn" title="Online users" onclick="toggleUserList()">
-          %{--          <i class="fas fa-users"></i>--}%
+          <i class="fas fa-users"></i>
         </div>
       </div>
     </div>
@@ -967,12 +1015,16 @@
     <!-- Online users chips -->
     <div class="online-users-bar" id="onlineUsersBar">
       <g:each var="item" in="${signedInUsers}">
-        <div class="user-chip">
-          <div class="user-chip-avatar" style="background:linear-gradient(135deg,#667eea,#764ba2)">
-            ${item?.user?.firstName?.take(1)}${item?.user?.lastName?.take(1)}
+        <g:if test="${item?.user?.id != person?.id}">
+          <div class="user-chip" style="cursor:pointer"
+               data-user-id="${item?.user?.id}"
+               data-name="${item?.user?.firstName} ${item?.user?.lastName}">
+            <div class="user-chip-avatar" style="background:linear-gradient(135deg,#667eea,#764ba2)">
+              ${item?.user?.firstName?.take(1)}${item?.user?.lastName?.take(1)}
+            </div>
+            ${item?.user?.firstName} ${item?.user?.lastName?.take(1)}.
           </div>
-          ${item?.user?.firstName} ${item?.user?.lastName?.take(1)}.
-        </div>
+        </g:if>
       </g:each>
     </div>
 
@@ -982,7 +1034,7 @@
       <div class="chat-empty-state" id="chatEmptyState">
         <i class="fas fa-message"></i>
 
-        <p>No messages yet — say hello!</p>
+        <p>Pick someone from the online bar to start chatting.</p>
       </div>
     </div>
 
@@ -1011,8 +1063,7 @@
                   }"
                   oninput="this.style.height = 'auto';
                   this.style.height = Math.min(this.scrollHeight, 100) + 'px';
-                  toggleClearBtn(this.value);">
-        </textarea>
+                  toggleClearBtn(this.value);"></textarea>
 
         <!-- Clear button — visible only when textarea has content -->
         <button type="button"
@@ -1032,6 +1083,97 @@
 
   </div>
 </section>
+<script src="https://cdn.jsdelivr.net/npm/sockjs-client@1.6.1/dist/sockjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@stomp/stompjs@7.0.0/bundles/stomp.umd.min.js"></script>
+<script>
+  window.CHAT_CFG = {
+    wsUrl: '${createLink(uri: '/ws/chat')}',
+    openUrl: '${createLink(controller: 'chat', action: 'open')}',
+    me: '${person?.id}'
+  };
+</script>
+<asset:javascript src="chat.js"/>
+
+<script>
+  // ── Chat: active chip, de-duplication, unread badges ───────────
+  document.addEventListener('DOMContentLoaded', function () {
+    const bar = document.getElementById('onlineUsersBar');
+    const panel = document.getElementById('glassChatPanel');
+    const fabBadge = document.getElementById('chatFabBadge');
+    const unread = {};   // userId -> count (resets on page reload)
+
+    // same user signed in on several sessions -> keep one chip
+    const seen = new Set();
+    bar.querySelectorAll('.user-chip').forEach(c => {
+      if (seen.has(c.dataset.userId)) c.remove(); else seen.add(c.dataset.userId);
+    });
+
+    const chipFor = id => bar.querySelector('.user-chip[data-user-id="' + id + '"]');
+    const fmt = n => n > 99 ? '99+' : String(n);
+
+    function renderBadges() {
+      let total = 0;
+      Object.keys(unread).forEach(id => {
+        const n = unread[id];
+        total += n;
+        const chip = chipFor(id);
+        if (!chip) return;
+        let b = chip.querySelector('.chat-unread-badge');
+        if (n > 0) {
+          if (!b) {
+            b = document.createElement('span');
+            b.className = 'chat-unread-badge';
+            chip.appendChild(b);
+          }
+          b.textContent = fmt(n);
+        } else if (b) {
+          b.remove();
+        }
+      });
+      fabBadge.hidden = total === 0;
+      fabBadge.textContent = fmt(total);
+    }
+
+    // mark the opened conversation (chat.js handles opening it)
+    bar.addEventListener('click', function (e) {
+      const chip = e.target.closest('.user-chip');
+      if (!chip) return;
+      bar.querySelectorAll('.user-chip.active').forEach(c => c.classList.remove('active'));
+      chip.classList.add('active');
+      unread[chip.dataset.userId] = 0;
+      renderBadges();
+    });
+
+    // incoming message for me (published by the server on /user/queue/chat.notify)
+    document.addEventListener('chat:notify', function (e) {
+      const ev = e.detail || {};
+      const id = String(ev.sender || '').replace(/\D/g, '');
+      if (!id) return;
+      const name = ev.senderDisplayName || 'Member';
+
+      let chip = chipFor(id);
+      if (!chip) {   // sender wasn't in the bar at page load: add a chip so you can reply
+        chip = document.createElement('div');
+        chip.className = 'user-chip';
+        chip.style.cursor = 'pointer';
+        chip.dataset.userId = id;
+        chip.dataset.name = name;
+        const av = document.createElement('div');
+        av.className = 'user-chip-avatar';
+        av.style.background = 'linear-gradient(135deg,#667eea,#764ba2)';
+        av.textContent = name.split(/\s+/).map(p => p.charAt(0)).join('').slice(0, 2).toUpperCase();
+        chip.appendChild(av);
+        chip.appendChild(document.createTextNode(name));
+        bar.appendChild(chip);
+      }
+
+      const viewing = panel.classList.contains('open') && chip.classList.contains('active');
+      if (viewing) return;
+      unread[id] = (unread[id] || 0) + 1;
+      renderBadges();
+    });
+  });
+</script>
 
 <script type="text/javascript">
   // ── Show Icons toggle handler ──────────────────────────────────
@@ -1097,14 +1239,15 @@
     document.getElementById('openButton')
       .addEventListener('click', glassChatToggle);
 
-    // Swipe-down to close chat panel
+    // Swipe-down to close chat panel (only when the swipe starts on the handle/header)
     const panel = document.getElementById('glassChatPanel');
-    let startY = 0;
+    let startY = null;
     panel.addEventListener('touchstart', e => {
-      startY = e.touches[0].clientY;
+      startY = e.target.closest('.panel-handle, .chat-panel-header') ? e.touches[0].clientY : null;
     }, {passive: true});
     panel.addEventListener('touchend', e => {
-      if (e.changedTouches[0].clientY - startY > 60) panel.classList.remove('open');
+      if (startY !== null && e.changedTouches[0].clientY - startY > 60) panel.classList.remove('open');
+      startY = null;
     }, {passive: true});
   });
 </script>
