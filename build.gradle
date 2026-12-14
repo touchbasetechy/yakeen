@@ -153,6 +153,15 @@ dependencies {
   testRuntimeOnly("org.seleniumhq.selenium:selenium-safari-driver:4.19.1")
 }
 
+bootRun {
+  ['app.nginx.check.enabled', 'app.nginx.check.host', 'app.nginx.check.port',
+   'app.nginx.check.intervalSeconds', 'app.nginx.check.timeoutSeconds',
+   'app.internet.check.enabled', 'app.internet.check.intervalSeconds',
+   'app.internet.check.timeoutSeconds'].each { key ->
+    if (System.getProperty(key)) systemProperty key, System.getProperty(key)
+  }
+}
+
 // FIX: mainClass package corrected from 'com.matics.app.matrimony' to match
 //      the declared group 'com.murad.app.matrimony'
 application {

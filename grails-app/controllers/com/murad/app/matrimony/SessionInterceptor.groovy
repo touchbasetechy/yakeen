@@ -16,6 +16,7 @@ class SessionInterceptor {
   SessionInterceptor() {
     matchAll()
       .excludes(uri: '/user/activate')          // <-- raw path match, works regardless of UrlMappings
+      .excludes(uri: '/connectivity/**')
       .excludes(controller: 'home', action: ['index'])
       .excludes(controller: 'auth', action: ['login', 'register'])
       .excludes(controller: 'login', action: ['authenticate', 'register'])

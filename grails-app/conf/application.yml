@@ -215,6 +215,8 @@ grails:
             access: [ 'permitAll' ]
           - pattern: '/error'
             access: [ 'permitAll' ]
+          - pattern: '/connectivity/**'
+            access: [ 'permitAll' ]
           - pattern: '/**/js/**'
             access: [ 'permitAll' ]
           - pattern: '/**/css/**'
@@ -255,6 +257,8 @@ grails:
             access: [ 'permitAll' ]
           - pattern: '/error'
             access: [ 'permitAll' ]
+          - pattern: '/connectivity/**'
+            access: [ 'permitAll' ]
           - pattern: '/index'
             access: [ 'permitAll' ]
           - pattern: '/logout/**'
@@ -292,6 +296,11 @@ grails:
           - pattern: '/**/images/**'
             filters: 'none'
           - pattern: '/**/favicon.ico'
+            filters: 'none'
+          # ── Connectivity status endpoint (public JSON, polled by the UI) ──
+          # Bypasses the security filters entirely so it can never be
+          # redirected to the login page. Must stay above the '/**' pattern.
+          - pattern: '/connectivity/**'
             filters: 'none'
           - pattern: '/forgot-password'
             filters: 'none'

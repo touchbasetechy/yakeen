@@ -12,6 +12,7 @@ class IdentityResolvingInterceptor {
     matchAll().excludes(uri: '/assets/**')
       .excludes(uri: '/ws/**')                  // SockJS/WebSocket is handled by Spring, never reaches Grails interceptors
       .excludes(uri: '/chat/**')                // chat is session-authenticated (IS_AUTHENTICATED_FULLY), no slot param
+      .excludes(uri: '/connectivity/**')
       .excludes(uri: '/user/activate')          // <-- raw path match, works regardless of UrlMappings
       .excludes(controller: 'home', action: ['index'])
       .excludes(controller: 'auth', action: ['login', 'register'])

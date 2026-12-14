@@ -10,6 +10,7 @@ class DbHealthInterceptor {
   DbHealthInterceptor() {
     matchAll()
       .excludes(uri: '/assets/**')
+      .excludes(uri: '/connectivity/**')
       .excludes(uri: '/favicon.ico')
     order = HIGHEST_PRECEDENCE + 10 // run before everything else
   }
