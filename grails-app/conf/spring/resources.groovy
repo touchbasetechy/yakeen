@@ -4,6 +4,7 @@ import com.app.matrimony.CustomSecurityDebugFilter
 import com.app.matrimony.JwtAuthenticationFilter
 import com.app.matrimony.StartupDataListener
 import com.murad.app.matrimony.*
+import com.murad.app.matrimony.chat.ChatMessageProcessingService
 import com.murad.app.matrimony.chat.ChatMessagePublisherService
 import com.murad.app.matrimony.config.WebSocketConfig
 import org.springframework.boot.web.servlet.FilterRegistrationBean
@@ -18,6 +19,7 @@ beans = {
     dbConnectivityStartupChecker = ref('dbConnectivityStartupChecker')
   }
 
+  chatMessageProcessingService(ChatMessageProcessingService)
   chatMessagePublisherService(ChatMessagePublisherService) { bean -> bean.autowire = 'byType' }
   chatWebSocketController(ChatWebSocketController)
 

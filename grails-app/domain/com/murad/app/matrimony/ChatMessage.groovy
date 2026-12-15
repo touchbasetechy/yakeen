@@ -21,7 +21,6 @@ class ChatMessage {
 
   static mapping = {
     table 'chat_message'
-    version false
     roomId index: 'chat_message_room_idx'
   }
 }

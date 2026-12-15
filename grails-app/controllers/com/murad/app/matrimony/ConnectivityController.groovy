@@ -14,6 +14,7 @@ class ConnectivityController {
   static allowedMethods = [status: 'GET']
 
   ConnectivityService connectivityService
+  RabbitHealthService rabbitHealthService
 
   def status() {
     response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
@@ -33,5 +34,11 @@ class ConnectivityController {
     }
 
     render([online: online, detail: detail, checkedAt: System.currentTimeMillis()] as JSON)
+  }
+
+  def rabbit() {
+    def s = rabbitHealthService.status()
+    response.status = s.amqpOk ? 200 : 503
+    render s as JSON
   }
 }

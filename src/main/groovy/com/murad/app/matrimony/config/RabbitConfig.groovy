@@ -77,6 +77,7 @@ class RabbitConfig {
     factory.username = username
     factory.password = password
     factory.virtualHost = virtualHost
+    factory.connectionTimeout = 2000   // <-- add this (ms); default is 60s
     // Enable publisher confirms + returns (required for RabbitTemplate callbacks)
     factory.publisherConfirmType = CachingConnectionFactory.ConfirmType.CORRELATED
     factory.publisherReturns = true
