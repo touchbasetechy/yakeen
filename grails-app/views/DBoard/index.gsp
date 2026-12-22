@@ -716,7 +716,15 @@
     position: absolute;
     top: -6px;
     right: -6px;
-    box-shadow: 0 0 0 2px rgba(10, 10, 25, .9);
+    z-index: 2; /* stay above the button and its pulse effect */
+    box-sizing: border-box;
+    min-width: 22px; /* 18px content + 2px border on each side */
+    height: 22px;
+    line-height: 18px;
+    border: 2px solid #fff; /* white border */
+    border-radius: 11px;
+    color: #fff !important; /* white text */
+    -webkit-text-fill-color: #fff;
   }
 
   /* ── Attachments: pending preview strip ── */
@@ -851,6 +859,27 @@
   .msg-file-size {
     font-size: 11px;
     opacity: .55;
+  }
+
+  /* ── Online users bar: 360° vertical flip ── */
+  .online-users-bar.flip-360 {
+    transform-origin: 50% 50%;
+    animation: flip360 .9s cubic-bezier(.45, .05, .25, 1);
+  }
+
+  @keyframes flip360 {
+    from {
+      transform: perspective(700px) rotateX(0deg);
+    }
+    to {
+      transform: perspective(700px) rotateX(360deg);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .online-users-bar.flip-360 {
+      animation: none;
+    }
   }
   </style>
 </head>
@@ -1276,6 +1305,7 @@
   };
 </script>
 <asset:javascript src="chat.js"/>
+<asset:javascript src="chatscroll.js"/>
 
 <script>
   // ── Chat: active chip, de-duplication, unread badges, single-user auto-select ──
@@ -1452,6 +1482,102 @@
       if (startY !== null && e.changedTouches[0].clientY - startY > 60) panel.classList.remove('open');
       startY = null;
     }, {passive: true});
+  });
+</script>
+
+<script>
+  // ── Online users bar: flips 360° vertically when the chat panel opens
+  //    and when the users button brings the list back ──────────────────
+  document.addEventListener('DOMContentLoaded', function () {
+    const bar = document.getElementById('onlineUsersBar');
+    const panel = document.getElementById('glassChatPanel');
+    if (!bar || !panel) return;
+
+    function flip() {
+      bar.classList.remove('flip-360');
+      void bar.offsetWidth;                 // restart the animation if it is already running
+      bar.classList.add('flip-360');
+    }
+
+    bar.addEventListener('animationend', function (e) {
+      if (e.target === bar && e.animationName === 'flip360') bar.classList.remove('flip-360');
+    });
+
+    // chat panel slides open
+    let wasOpen = panel.classList.contains('open');
+    new MutationObserver(function () {
+      const isOpen = panel.classList.contains('open');
+      if (isOpen && !wasOpen) setTimeout(flip, 250);   // let the slide-in get going first
+      wasOpen = isOpen;
+    }).observe(panel, {attributes: true, attributeFilter: ['class']});
+
+    // users button (toggleUserList is defined by chat.js) shows the list again
+    const original = window.toggleUserList;
+    if (typeof original === 'function') {
+      window.toggleUserList = function () {
+        original.apply(this, arguments);
+        if (bar.style.display !== 'none') flip();
+      };
+    }
+  });
+</script>
+
+<script>
+  // Online users bar: slides up and fades out when hidden;
+  // slides down, then flips vertically, when it comes back.
+  document.addEventListener('DOMContentLoaded', function () {
+    const bar = document.getElementById('onlineUsersBar');
+    const toggle = window.toggleUserList;
+    if (!bar || typeof toggle !== 'function' || !bar.animate) return;
+
+    const isShown = () => getComputedStyle(bar).display !== 'none';
+    let finish = null;   // set while a slide is running
+
+    window.toggleUserList = function () {
+      if (finish) finish(false);   // a second click mid-animation: settle the first one
+
+      const wasShown = isShown();
+      let height = bar.offsetHeight;
+      toggle.apply(this, arguments);
+      const shown = isShown();
+
+      if (wasShown === shown ||
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+      const finalDisplay = bar.style.display;
+      bar.classList.remove('flip-360');          // flip after the slide, not during it
+      if (shown) height = bar.offsetHeight;
+      else bar.style.display = 'flex';           // keep it on screen while it leaves
+      bar.style.overflow = 'hidden';
+
+      const style = getComputedStyle(bar);
+      const open = {
+        boxSizing: 'border-box', height: height + 'px', opacity: 1,
+        paddingTop: style.paddingTop, paddingBottom: style.paddingBottom,
+        borderBottomWidth: style.borderBottomWidth
+      };
+      const closed = {
+        boxSizing: 'border-box', height: '0px', opacity: 0,
+        paddingTop: '0px', paddingBottom: '0px', borderBottomWidth: '0px'
+      };
+      const up = {transform: 'translateY(-' + height + 'px)'};
+      const rest = {transform: 'translateY(0)'};
+      const timing = {duration: 350, easing: 'cubic-bezier(.4, 0, .2, 1)', fill: 'forwards'};
+
+      const main = bar.animate(shown ? [closed, open] : [open, closed], timing);
+      const slides = Array.from(bar.children,
+        chip => chip.animate(shown ? [up, rest] : [rest, up], timing));
+
+      finish = function (completed) {
+        finish = null;
+        bar.style.display = finalDisplay;
+        bar.style.overflow = '';
+        main.cancel();
+        slides.forEach(a => a.cancel());
+        if (completed && shown) bar.classList.add('flip-360');
+      };
+      main.onfinish = () => finish && finish(true);
+    };
   });
 </script>
 

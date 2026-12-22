@@ -69,15 +69,18 @@ class ModernButtonTagLib {
       customClass
     ].findAll { it }.join(' ')
 
+    def white = "color: #fff !important; -webkit-text-fill-color: #fff !important;"
+    def iconTag = { String cls -> "<i class='${cls}' style='${white}'></i>" }
+
     def content = ""
     if (loading) {
-      content = "<i class='fas fa-circle-notch'></i>"
+      content = iconTag('fas fa-circle-notch')
       if (!iconOnly && text) {
         content += " ${text}"
       }
     } else {
       if (icon && iconPosition == 'left') {
-        content += "<i class='${icon}'></i>"
+        content += iconTag(icon)
         if (!iconOnly && text) {
           content += " ${text}"
         }
@@ -85,18 +88,19 @@ class ModernButtonTagLib {
         if (text) {
           content += "${text} "
         }
-        content += "<i class='${icon}'></i>"
-      } else if (iconOnly && icon) {
-        content = "<i class='${icon}'></i>"
+        content += iconTag(icon)
       } else {
         content = text
       }
     }
 
+    // customStyle comes last so other inline styles still apply
+    def buttonStyle = "${white} ${customStyle}"
+
     if (href) {
-      out << """<a href="${href}" class="${cssClasses}" ${id} style="${customStyle}" ${onclick ? "onclick=\"${onclick}\"" : ''}>${content}</a>"""
+      out << """<a href="${href}" class="${cssClasses}" ${id} style="${buttonStyle}" ${onclick ? "onclick=\"${onclick}\"" : ''}>${content}</a>"""
     } else {
-      out << """<button type="${type}" class="${cssClasses}" ${id} style="${customStyle}" ${disabled} ${onclick ? "onclick=\"${onclick}\"" : ''}>${content}</button>"""
+      out << """<button type="${type}" class="${cssClasses}" ${id} style="${buttonStyle}" ${disabled} ${onclick ? "onclick=\"${onclick}\"" : ''}>${content}</button>"""
     }
   }
 
@@ -210,6 +214,45 @@ document.addEventListener('mousemove', (e) => {
 });
 '''
     }
+
+    // Icon wriggle on hover/focus, and space bar to click
+    out << '''
+(function () {
+    const css = document.createElement('style');
+    css.textContent = `
+        @keyframes glassWriggle {
+            0%, 100% { transform: rotate(0); }
+            20% { transform: rotate(-18deg); }
+            40% { transform: rotate(14deg); }
+            60% { transform: rotate(-10deg); }
+            80% { transform: rotate(6deg); }
+        }
+        .glass-btn:not(.loading) i { display: inline-block; }
+        .glass-btn:not(.loading):hover i,
+        .glass-btn:not(.loading):focus i { animation: glassWriggle 0.6s ease-in-out; }
+        @media (prefers-reduced-motion: reduce) {
+            .glass-btn:not(.loading) i { animation: none !important; }
+        }
+    `;
+    document.head.appendChild(css);
+
+    // A focused <button> already clicks on space. This adds focused link buttons
+    // and hovered buttons, without taking space away from fields or other controls.
+    document.addEventListener('keydown', function (e) {
+        if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+        const active = document.activeElement;
+        let target = null;
+        if (active && active.matches('a.glass-btn')) {
+            target = active;
+        } else if (!active || active === document.body) {
+            target = document.querySelector('.glass-btn:hover');
+        }
+        if (!target) return;
+        e.preventDefault();
+        target.click();
+    });
+})();
+'''
 
     out << """</script>"""
   }

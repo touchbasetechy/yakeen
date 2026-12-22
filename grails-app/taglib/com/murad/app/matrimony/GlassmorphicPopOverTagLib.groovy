@@ -90,6 +90,40 @@ class GlassmorphicPopOverTagLib {
             popoverEl.setAttribute('aria-expanded', 'true');
             ${lsShowWrite}
         });
+        // Icons and text runs fade in one by one, in reading order
+        popoverEl.addEventListener('inserted.bs.popover', function() {
+            var tip = popoverInstance.tip;
+            if (!tip) return;
+            function collect(node) {
+                [].slice.call(node.childNodes).forEach(function(child) {
+                    if (child.nodeType === 3) {
+                        if (!child.textContent.trim()) return;
+                        var span = document.createElement('span');
+                        node.insertBefore(span, child);
+                        span.appendChild(child);
+                        span.classList.add('glass-stagger');
+                    } else if (child.nodeType === 1) {
+                        if (child.matches('i, svg, img, input, select, textarea')) {
+                            child.classList.add('glass-stagger');
+                        } else {
+                            collect(child);
+                        }
+                    }
+                });
+            }
+            [].forEach.call(tip.querySelectorAll('.popover-header, .popover-body'), collect);
+        });
+        // 'shown' fires only after the popover's own fade has finished
+        popoverEl.addEventListener('shown.bs.popover', function() {
+            var tip = popoverInstance.tip;
+            if (!tip) return;
+            var items = tip.querySelectorAll('.glass-stagger');
+            var step = Math.min(150, 2000 / items.length);
+            [].forEach.call(items, function(item, i) {
+                item.style.transitionDelay = (i * step) + 'ms';
+                item.classList.add('glass-in');
+            });
+        });
         popoverEl.addEventListener('hide.bs.popover', function() {
             popoverEl.setAttribute('aria-expanded', 'false');
         });
@@ -181,12 +215,45 @@ class GlassmorphicPopOverTagLib {
                            Edge 79+    iOS Safari 14+  Android Chrome 96+
            ═══════════════════════════════════════════════════════════════ */
 
+        /* ── Smooth fade in / fade out ────────────────────────────────── */
+        /* Bootstrap adds .fade and .show, and waits for this transition
+           to finish before it removes the popover.                      */
+        .${customClass}.popover.fade {
+            opacity: 0;
+            transition: opacity 0.4s ease-in-out !important;
+        }
+        .${customClass}.popover.fade.show {
+            opacity: 1;
+        }
+
+        /* ── White text and icons ─────────────────────────────────────── */
+        .${customClass}.popover .popover-header *,
+        .${customClass}.popover .popover-body *,
+        .glassmorphic-popover-trigger,
+        .glassmorphic-popover-trigger i,
+        .glassmorphic-popover-trigger svg {
+            color: #fff !important;
+            -webkit-text-fill-color: #fff !important;
+        }
+
+        /* ── Staggered fade-in of text and icons ─────────────────────── */
+        .${customClass}.popover .glass-stagger {
+            opacity: 0;
+            transition: opacity 0.35s ease-in;
+        }
+        .${customClass}.popover .glass-stagger.glass-in {
+            opacity: 1;
+        }
+
         /* ── Reduced-motion: kill all animation and transition ────────── */
         @media (prefers-reduced-motion: reduce) {
             .${customClass}.popover,
             .${customClass}.popover * {
                 animation:  none !important;
                 transition: none !important;
+            }
+            .${customClass}.popover .glass-stagger {
+                opacity: 1 !important;
             }
         }
 
@@ -454,11 +521,11 @@ class GlassmorphicPopOverTagLib {
       opacity as float,
       /* headerBg   (unused) */ 'rgba(255,255,255,0.15)',
       /* headerBorder(unused)*/ 'none',
-      '#1a2b3c',
-      '#2c3e50',
+      '#ffffff',
+      '#ffffff',
       /* arrowBorderColor */ "rgba(255,255,255,${opacity})",
       /* arrowFillColor  */ "rgba(255,255,255,${opacity})",
-      /* fallbackBg      */ 'rgba(255,255,255,0.92)'
+      /* fallbackBg      */ 'rgba(20,25,35,0.92)'
     )
 
     def js = buildInstanceJs([
@@ -531,8 +598,8 @@ class GlassmorphicPopOverTagLib {
       opacity as float,
       /* headerBg   (unused) */ 'rgba(255,255,255,0.06)',
       /* headerBorder(unused)*/ 'none',
-      '#dce8f4',
-      '#a0aec0',
+      '#ffffff',
+      '#ffffff',
       /* arrowBorderColor */ "rgba(20,25,35,${opacity})",
       /* arrowFillColor  */ "rgba(20,25,35,${opacity})",
       /* fallbackBg      */ 'rgba(20,25,35,0.96)'

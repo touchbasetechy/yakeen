@@ -4,6 +4,29 @@
   <meta name="layout" content="dboardList"/>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <glass:tableStyles/>
+  <style>
+  /* Hobby Categories select only: width matches the toolbar, height matches the search box */
+  .page-wrap .gt-header-row > *,
+  .page-wrap .gt-header-row .gsl-wrapper {
+    flex: 1 1 100%;
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    box-sizing: border-box;
+  }
+
+  .page-wrap .gt-header-row select.gsl-select {
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 38px !important;
+    min-height: 38px !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    box-sizing: border-box;
+  }
+
+  </style>
 </head>
 
 <body>
@@ -20,7 +43,8 @@
     from="${hobbyCategories}"
     value="${selectedCategory}"
     optionKey="name" optionValue="name"
-    multiple="false" required="true" disabled="false"/>
+    multiple="false" required="true"
+    disabled="${hobbyCategories.size() < 1}"/>
 </g:set>
 
 <g:set var="emptyTableBody">
@@ -33,6 +57,7 @@
 </g:set>
 <div class="page-wrap">
   <%-- fields map 1:1 to cols: Hobby -> name, Description -> description (Status is the badge) --%>
+  <%-- No category means nothing to page, so load-more is switched off (empty moreController) --%>
   <glass:listTable id="hobbyTable"
                    headerHtml="${tableHeader}"
                    emptyTableBody="${emptyTableBody}"
@@ -46,7 +71,7 @@
                    rowController="Hobby"
                    rowAction="addHobbyToUser"
                    rowParams="${[ac: 'an']}"
-                   moreController="Hobby"
+                   moreController="${selectedCategory ? 'Hobby' : ''}"
                    moreAction="listHobbiesForCategory"
                    moreMethod="POST"
                    fields="name, description"
@@ -65,6 +90,10 @@
     var select = document.getElementById('hobbyCategories');
     var PAGE_SIZE = 10;
     var LIST_URL = '${raw(listUrl)}';
+
+    // Set this before any early return: the first load-more request needs the category id
+    var initialId = ${selectedCategory?.id ?: 'null'};
+    if (tbl && initialId) tbl.gtHeaderState = {hobbyCategoryId: initialId};
 
     if (!tbl || !select) {
       console.warn('Hobby table or hobby categories not found');
@@ -155,10 +184,6 @@
           console.error('List hobbies for category failed:', err);
         });
     }
-
-    // the first page was rendered for the selected category
-    var initialId = ${selectedCategory?.id ?: 'null'};
-    if (initialId) tbl.gtHeaderState = {hobbyCategoryId: initialId};
 
     select.addEventListener('change', loadCategory);
   })();

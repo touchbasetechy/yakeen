@@ -634,7 +634,13 @@ class GlassTableTagLib {
     display: flex; align-items: center;
   }
   .gt-wrapper .gt-search-wrap { position: relative; min-width: 230px; }
-  .gt-wrapper .gt-search-wrap i {
+  .gt-wrapper .gt-search-wrap .input-glass {
+    position: relative; width: 100%; margin: 0 !important; padding: 0 !important;
+    background: transparent !important; border: none !important; box-shadow: none !important;
+  }
+  .gt-wrapper .gt-search-wrap > i { z-index: 2; }
+  .gt-wrapper .gt-search-wrap .input-glass input.gt-search-input { padding-right: 34px !important; }
+  .gt-wrapper .gt-search-wrap > i {
     position: absolute; left: 12px; top: 50%; transform: translateY(-50%);
     color: var(--gt-muted); font-size: 11px; pointer-events: none;
     padding: 0; margin: 0;
@@ -1045,9 +1051,17 @@ class GlassTableTagLib {
       out << '</div>'
 
       if (searchable) {
+        String searchId = "${tableId}-search".toString()
         out << '<div class="gt-search-wrap">'
         out << '<i class="fa-solid fa-magnifying-glass"></i>'
-        out << '<input class="gt-search-input" type="search" placeholder="Search\u2026" data-gt-search="' + tableId + '" autocomplete="off"/>'
+        out << glass.alphaNumericSpaceTextField(
+          name: searchId,
+          id: searchId,
+          'class': 'gt-search-input',
+          placeholder: 'Search\u2026',
+          floatingLabel: 'false',
+          wrapper: 'false',
+          tooltip: 'Clear search')
         out << '</div>'
       }
 
@@ -1109,7 +1123,7 @@ class GlassTableTagLib {
     out << "  var tbl   = document.getElementById('" + tableId + "');"
     out << "  var empty = document.getElementById('" + tableId + "-empty');"
     out << "  var cnt   = document.getElementById('" + tableId + "-count');"
-    out << "  var srch  = document.querySelector('[data-gt-search=\"" + tableId + "\"]');"
+    out << "  var srch  = document.querySelector('[data-gt-search=\"" + tableId + "\"]') || document.getElementById('" + tableId + "-search');"
     out << "  var emptyDefault = document.getElementById('" + tableId + "-empty-default');"
     out << "  var emptyCustom  = document.getElementById('" + tableId + "-empty-body');"
     out << '  if (!tbl) return;'
@@ -1168,6 +1182,12 @@ class GlassTableTagLib {
 
     if (srch) {
       srch.addEventListener('input', applyFilter);
+      var clearBtn = srch.parentElement.querySelector('.clear-btn');
+      if (clearBtn) {
+        clearBtn.addEventListener('click', function () { srch.value = ''; applyFilter(); });
+        // the field's touchstart handler suppresses the tap's click, so send it here
+        clearBtn.addEventListener('touchend', function (e) { e.preventDefault(); clearBtn.click(); });
+      }
     }
 
     // ── Animated status icons ────────────────────────────────────────────

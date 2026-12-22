@@ -138,7 +138,7 @@
 
     <div class="input-container">
       <glass:simplePasswordField name="password" label="Password"/>
-      <div class="position-absolute" style="right: 0; bottom: -25px;">
+      <div class="position-absolute" style="right: 0; bottom: 0;">
         <glass:greenAnchor text="Forgot Password?" controller="passwordReset" action="forgotPassword"/>
       </div>
     </div>
