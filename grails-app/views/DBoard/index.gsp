@@ -347,7 +347,9 @@
 
   .chat-messages-area {
     flex: 1;
+    min-height: 0;
     overflow-y: auto;
+    overflow-x: hidden;
     padding: 1rem;
     display: flex;
     flex-direction: column;
@@ -365,10 +367,18 @@
     border-radius: 2px;
   }
 
+  /* ── Message rows ───────────────────────────────────────────────
+     FIX: rows must not shrink vertically inside the column-flex scroller,
+     must span the full width, and the bubble (or a wrapper around it) is
+     capped relative to the ROW, not to a shrink-to-fit parent.          */
   .msg-row {
     display: flex;
     gap: 8px;
     align-items: flex-end;
+    flex-shrink: 0;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
   }
 
   .msg-row.me {
@@ -378,6 +388,7 @@
   .msg-avatar {
     width: 28px;
     height: 28px;
+    flex: 0 0 28px;
     border-radius: 50%;
     display: flex;
     align-items: center;
@@ -385,11 +396,21 @@
     font-size: 10px;
     font-weight: 700;
     color: white;
-    flex-shrink: 0;
+  }
+
+  /* Everything in a row that isn't the avatar (the bubble itself, or a wrapper
+     holding bubble + meta) gets the width cap. */
+  .msg-row > :not(.msg-avatar) {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: min(78%, 640px);
   }
 
   .msg-bubble {
-    max-width: min(72%, 320px);
+    width: fit-content;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     padding: 10px 14px;
     border-radius: 18px 18px 18px 4px;
     background: rgba(255, 255, 255, 0.1);
@@ -397,7 +418,11 @@
     font-size: 14px;
     line-height: 1.5;
     color: rgba(255, 255, 255, 0.9);
-    word-break: break-word;
+    /* FIX: `word-break: break-word` let the bubble collapse to one character
+       wide inside a flex row. Wrap at spaces; only break very long tokens. */
+    word-break: normal;
+    overflow-wrap: break-word;
+    hyphens: none;
   }
 
   .msg-row.me .msg-bubble {
@@ -431,6 +456,7 @@
     align-items: center;
     gap: 10px;
     padding: 4px 0;
+    flex-shrink: 0;
   }
 
   .date-divider::before, .date-divider::after {
@@ -691,6 +717,140 @@
     top: -6px;
     right: -6px;
     box-shadow: 0 0 0 2px rgba(10, 10, 25, .9);
+  }
+
+  /* ── Attachments: pending preview strip ── */
+  .chat-attach-preview {
+    display: none;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 1rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    flex-shrink: 0;
+  }
+
+  .chat-attach-preview.visible {
+    display: flex;
+  }
+
+  .attach-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 10px;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.08);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 18px;
+  }
+
+  .attach-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .attach-info {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .attach-name {
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.9);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .attach-sub {
+    font-size: 11px;
+    color: rgba(255, 255, 255, 0.4);
+  }
+
+  .attach-sub.error {
+    color: #fca5a5;
+  }
+
+  .attach-progress {
+    display: none;
+    height: 3px;
+    margin-top: 5px;
+    border-radius: 2px;
+    background: rgba(255, 255, 255, 0.1);
+    overflow: hidden;
+  }
+
+  .attach-progress.active {
+    display: block;
+  }
+
+  .attach-progress > div {
+    height: 100%;
+    width: 0;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    transition: width .15s;
+  }
+
+  .chat-send-btn:disabled {
+    opacity: .5;
+    cursor: default;
+    transform: none;
+  }
+
+  .glass-chat-panel.drag-over {
+    outline: 2px dashed rgba(102, 126, 234, .85);
+    outline-offset: -8px;
+  }
+
+  /* ── Attachments: inside message bubbles ── */
+  .msg-bubble.has-attach {
+    padding: 6px;
+  }
+
+  .msg-bubble .msg-text {
+    padding: 6px 8px 2px;
+    overflow-wrap: anywhere;
+  }
+
+  .msg-img {
+    display: block;
+    max-width: min(100%, 280px);
+    max-height: 260px;
+    border-radius: 12px;
+    cursor: zoom-in;
+  }
+
+  .msg-file {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 6px;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .msg-file:hover .msg-file-name {
+    text-decoration: underline;
+  }
+
+  .msg-file > i {
+    font-size: 24px;
+    opacity: .85;
+    flex-shrink: 0;
+  }
+
+  .msg-file-name {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  .msg-file-size {
+    font-size: 11px;
+    opacity: .55;
   }
   </style>
 </head>
@@ -1038,6 +1198,23 @@
       </div>
     </div>
 
+    <!-- Pending attachment preview (filled by chat.js) -->
+    <div class="chat-attach-preview" id="chatAttachPreview">
+      <div class="attach-thumb" id="chatAttachThumb"></div>
+
+      <div class="attach-info">
+        <div class="attach-name" id="chatAttachName"></div>
+
+        <div class="attach-sub" id="chatAttachSub"></div>
+
+        <div class="attach-progress" id="chatAttachProgress"><div></div></div>
+      </div>
+      <button type="button" class="chat-icon-btn" id="chatAttachRemove" style="padding:0"
+              title="Remove attachment">
+        <i class="fas fa-xmark"></i>
+      </button>
+    </div>
+
     <!-- Input bar -->
     <div class="chat-input-bar">
       <div class="input-extras">
@@ -1049,9 +1226,11 @@
           buttonLabel="Open emoji picker"
           buttonClass="chat-icon-btn"/>
         <!-- Attachment -->
-        <div class="chat-icon-btn" title="Attach file">
+        <div class="chat-icon-btn" id="chatAttachBtn" title="Attach image or document" role="button">
           <i class="fas fa-paperclip"></i>
         </div>
+        <input type="file" id="chatFileInput" hidden
+               accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip">
       </div>
 
       <div class="chat-input-wrap">
@@ -1089,13 +1268,17 @@
   window.CHAT_CFG = {
     wsUrl: '${createLink(uri: '/ws/chat')}',
     openUrl: '${createLink(controller: 'chat', action: 'open')}',
-    me: '${person?.id}'
+    uploadUrl: '${createLink(controller: 'chatAttachment', action: 'upload')}',
+    fileUrl: '${createLink(controller: 'chatAttachment', action: 'download')}',
+    me: '${person?.id}',
+    // per-file upload limit in bytes — single source: chat.upload.maxBytes in application.yml
+    maxBytes: ${grailsApplication.config.getProperty('chat.upload.maxBytes', Long, 10485760L)}
   };
 </script>
 <asset:javascript src="chat.js"/>
 
 <script>
-  // ── Chat: active chip, de-duplication, unread badges ───────────
+  // ── Chat: active chip, de-duplication, unread badges, single-user auto-select ──
   document.addEventListener('DOMContentLoaded', function () {
     const bar = document.getElementById('onlineUsersBar');
     const panel = document.getElementById('glassChatPanel');
@@ -1110,6 +1293,17 @@
 
     const chipFor = id => bar.querySelector('.user-chip[data-user-id="' + id + '"]');
     const fmt = n => n > 99 ? '99+' : String(n);
+
+    // If exactly one other user is online and no conversation is selected yet,
+    // select that user automatically by "clicking" their chip. chat.js handles
+    // the click exactly as if the person had tapped it, so typed messages go to
+    // that user. With 0 or 2+ users the original (manual pick) behavior stays.
+    function autoSelectIfSingle() {
+      const chips = bar.querySelectorAll('.user-chip');
+      if (chips.length !== 1) return;
+      if (bar.querySelector('.user-chip.active')) return;
+      chips[0].click();
+    }
 
     function renderBadges() {
       let total = 0;
@@ -1152,7 +1346,9 @@
       const name = ev.senderDisplayName || 'Member';
 
       let chip = chipFor(id);
+      let created = false;
       if (!chip) {   // sender wasn't in the bar at page load: add a chip so you can reply
+        created = true;
         chip = document.createElement('div');
         chip.className = 'user-chip';
         chip.style.cursor = 'pointer';
@@ -1167,11 +1363,18 @@
         bar.appendChild(chip);
       }
 
+      // the new chip is the only one in the bar -> select it automatically
+      if (created) autoSelectIfSingle();
+
       const viewing = panel.classList.contains('open') && chip.classList.contains('active');
       if (viewing) return;
       unread[id] = (unread[id] || 0) + 1;
       renderBadges();
     });
+
+    // Initial auto-select. Deferred one tick so chat.js has finished wiring its
+    // own listeners/connection before the synthetic click is dispatched.
+    setTimeout(autoSelectIfSingle, 0);
   });
 </script>
 

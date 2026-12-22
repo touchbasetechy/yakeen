@@ -13,4 +13,5 @@ class ChatPayload {
   String roomId
   String content
   String messageType = 'TEXT'
+  Long attachmentId          // id returned by the upload endpoint; null for plain text
 }

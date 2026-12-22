@@ -24,7 +24,20 @@ class ChatController {
     String roomId = ChatRooms.roomIdFor(me, id)
     List<ChatMessage> rows = chatService.history(roomId, params.long('before'), params.int('max', 50))
 
-    render([roomId: roomId, messages: rows.collect { chatService.toMap(it) }] as JSON)
+    // private, per-user data: never serve it from a browser cache
+    response.setHeader('Cache-Control', 'no-store')
+    render([roomId: roomId, messages: chatService.toMaps(rows)] as JSON)
+  }
+
+  /** GET /chat/recent?slot=<n> : conversation partners, online or not. */
+  def recent() {
+    Long me = currentUserId()
+    if (me == null) {
+      render status: 403, text: 'Forbidden'
+      return
+    }
+    response.setHeader('Cache-Control', 'no-store')
+    render([partners: chatService.recentPartners(me)] as JSON)
   }
 
   /**

@@ -8,6 +8,7 @@ class ChatMessage {
   Long receiverId
   String content
   String messageType = 'TEXT'
+  Long attachmentId         // ChatAttachment.id, null for plain text messages
   Date dateCreated
 
   static constraints = {
@@ -15,12 +16,14 @@ class ChatMessage {
     roomId blank: false, maxSize: 40
     senderId nullable: false
     receiverId nullable: false
-    content blank: false, maxSize: 2000
-    messageType inList: ['TEXT', 'SYSTEM']
+    content blank: true, nullable: true, maxSize: 2000   // an image may be sent without a caption
+    messageType inList: ['TEXT', 'SYSTEM', 'IMAGE', 'FILE']
+    attachmentId nullable: true
   }
 
   static mapping = {
     table 'chat_message'
     roomId index: 'chat_message_room_idx'
+    attachmentId index: 'chat_message_attachment_idx'
   }
 }

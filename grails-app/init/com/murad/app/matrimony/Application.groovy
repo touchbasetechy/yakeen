@@ -5,6 +5,7 @@ import grails.boot.GrailsApp
 import grails.boot.config.GrailsAutoConfiguration
 import grails.core.GrailsApplication
 import groovy.util.logging.Slf4j
+import org.springframework.context.ConfigurableApplicationContext
 
 import java.sql.DriverManager
 import java.util.concurrent.Executors
@@ -20,15 +21,17 @@ class Application extends GrailsAutoConfiguration {
   static HttpServer fallbackServer
   static ScheduledExecutorService retryExecutor
   static GrailsApplication grailsApplication
-  static NginxStatusService nginxStatusServicea
+  static ConfigurableApplicationContext ctx
 
   static void main(String[] args) {
     waitForInternet()
-    waitForNginx()          // blocks until nginx is reachable (or gives up)
+    //TODO: Remove the // comment from next line(//    waitForRabbit() ) in production environment.
+//    waitForRabbit()         // blocks until RabbitMQ port is reachable (or gives up)
 
     if (isDbReachable()) {
       System.setProperty('server.port', GRAILS_PORT as String)
-      GrailsApp.run(Application, args)
+      ctx = GrailsApp.run(Application, args)
+      logRabbitStatus()
       switchNginxUpstream('grails')
     } else {
       println "DB unreachable at startup — serving static fallback page."
@@ -36,6 +39,8 @@ class Application extends GrailsAutoConfiguration {
       switchNginxUpstream('fallback')
       scheduleRetries(args)
     }
+
+    waitForNginx()          // blocks until nginx is reachable (or gives up)
   }
 
   /** Internet is considered up if ANY probe endpoint accepts a TCP connection. */
@@ -174,6 +179,85 @@ class Application extends GrailsAutoConfiguration {
     println "Nginx is reachable on ${host}:${port} after ${attempt} failed attempt(s). Continuing startup."
   }
 
+  private static boolean isRabbitReachable(String host, int port, int timeoutMs = 1500) {
+    Socket s = new Socket()
+    try {
+      s.connect(new InetSocketAddress(host, port), timeoutMs)
+      return true
+    } catch (IOException ignored) {
+      return false
+    } finally {
+      try {
+        s.close()
+      } catch (IOException ignored) {
+      }
+    }
+  }
+
+  /**
+   * Polls RabbitMQ's AMQP port until it accepts connections, then returns so startup continues.
+   * app.rabbit.check.enabled:         true/false (default true)
+   * app.rabbit.check.host:            default localhost
+   * app.rabbit.check.port:            default 5672
+   * app.rabbit.check.intervalSeconds: delay between attempts (default 3)
+   * app.rabbit.check.timeoutSeconds:  0 = wait forever (default), >0 = give up and exit(1)
+   */
+  private static void waitForRabbit() {
+    boolean enabled = setting('app.rabbit.check.enabled', 'APP_RABBIT_CHECK_ENABLED', 'true').toBoolean()
+    if (!enabled) {
+      println 'RabbitMQ startup check disabled'
+      return
+    }
+
+    String host = setting('app.rabbit.check.host', 'APP_RABBIT_CHECK_HOST', 'localhost')
+    int port = setting('app.rabbit.check.port', 'APP_RABBIT_CHECK_PORT', '5672').toInteger()
+    long interval = setting('app.rabbit.check.intervalSeconds', 'APP_RABBIT_CHECK_INTERVAL', '3').toLong()
+    long maxWaitSec = setting('app.rabbit.check.timeoutSeconds', 'APP_RABBIT_CHECK_TIMEOUT', '0').toLong()
+
+    long start = System.currentTimeMillis()
+    int attempt = 0
+
+    while (!isRabbitReachable(host, port)) {
+      attempt++
+      long waited = (System.currentTimeMillis() - start).intdiv(1000)
+
+      if (maxWaitSec > 0 && waited >= maxWaitSec) {
+        String msg = "RabbitMQ still not reachable on ${host}:${port} after ${waited}s. Aborting startup."
+        log.error(msg)
+        System.err.println(msg)
+        System.exit(1)
+      }
+
+      println "Waiting for RabbitMQ on ${host}:${port} (attempt ${attempt}, ${waited}s elapsed)..."
+      try {
+        Thread.sleep(interval * 1000)
+      } catch (InterruptedException ie) {
+        Thread.currentThread().interrupt()
+        System.err.println('Interrupted while waiting for RabbitMQ. Aborting startup.')
+        System.exit(1)
+      }
+    }
+
+    println "RabbitMQ is reachable on ${host}:${port} after ${attempt} failed attempt(s). Continuing startup."
+  }
+
+  /**
+   * Full AMQP health check using the Spring bean. Only valid after GrailsApp.run has returned,
+   * because it needs the application context.
+   */
+  static void logRabbitStatus() {
+    try {
+      RabbitHealthService rabbit = ctx.getBean(RabbitHealthService)
+      Map st = rabbit.status()
+      println "RabbitMQ status: ${st}"
+      if (st.status != 'UP') {
+        println "WARNING: RabbitMQ is down; messaging features will be unavailable."
+      }
+    } catch (Exception e) {
+      println "RabbitMQ status check failed: ${e.message}"
+    }
+  }
+
   static boolean isDbReachable() {
     String url = System.getenv('DB_URL') ?: 'jdbc:postgresql://localhost:5432/yakeenmm'
     String user = System.getenv('DB_USER') ?: 'postgres'
@@ -238,7 +322,8 @@ class Application extends GrailsAutoConfiguration {
         retryExecutor.shutdown()
 
         System.setProperty('server.port', GRAILS_PORT as String)
-        GrailsApp.run(Application, args) // starts on 8082 while fallback still serves 8081
+        ctx = GrailsApp.run(Application, args) // starts on 8082 while fallback still serves 8081
+        logRabbitStatus()
 
         switchNginxUpstream('grails')     // instant, atomic — no dead window
         stopFallbackServerIfRunning()     // safe to stop now, nginx no longer routes to it

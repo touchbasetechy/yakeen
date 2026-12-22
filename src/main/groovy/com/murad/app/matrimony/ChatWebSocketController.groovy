@@ -41,15 +41,19 @@ class ChatWebSocketController {
     Long me = principal?.name as Long
     if (!allowed(payload?.roomId, me)) return
 
-    String content = payload.content?.trim()
-    if (!content) return
+    String content = payload.content?.trim() ?: ''
+    Long attachmentId = payload.attachmentId
+
+    // A message needs text, an attachment, or both
+    if (!content && !attachmentId) return
     if (content.length() > ChatService.MAX_LENGTH) content = content.substring(0, ChatService.MAX_LENGTH)
 
     publisher.publish([
-      messageUuid: UUID.randomUUID().toString(),
-      roomId     : payload.roomId,
-      senderId   : me,
-      content    : content
+      messageUuid : UUID.randomUUID().toString(),
+      roomId      : payload.roomId,
+      senderId    : me,
+      content     : content,
+      attachmentId: attachmentId
     ])
   }
 

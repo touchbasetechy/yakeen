@@ -42,6 +42,28 @@ class ChatService {
     rows.reverse()
   }
 
+  /** People this user has exchanged messages with, most recent conversation first. */
+  List<Map> recentPartners(Long me, int max = 30) {
+    List<Long> lastIds = ChatMessage.executeQuery(
+      '''select max(m.id) from ChatMessage m
+         where m.senderId = :me or m.receiverId = :me
+         group by m.roomId
+         order by max(m.id) desc''',
+      [me: me], [max: max]) as List<Long>
+    if (!lastIds) return []
+
+    List<Long> partnerIds = ChatMessage.findAllByIdInList(lastIds, [sort: 'id', order: 'desc'])
+      .collect { it.senderId == me ? it.receiverId : it.senderId }
+      .findAll { canChat(me, it) }
+    if (!partnerIds) return []
+
+    Map<Long, Person> people = Person.findAllByIdInList(partnerIds).collectEntries { [(it.id): it] }
+    partnerIds.findResults { Long id ->
+      Person p = people[id]
+      p ? [id: id, firstName: p.firstName ?: '', lastName: p.lastName ?: ''] : null
+    }
+  }
+
   String displayName(Long personId) {
     Person p = personId ? Person.get(personId) : null
     p ? "${p.firstName} ${p.lastName}".trim() : 'Member'
@@ -61,9 +83,33 @@ class ChatService {
     )
   }
 
-  /** Lightweight shape for the REST history endpoint (no per-row name lookup). */
-  Map toMap(ChatMessage m) {
-    [id         : m.id, sender: m.senderId.toString(), roomId: m.roomId, content: m.content,
-     messageType: m.messageType, timestamp: m.dateCreated.toInstant().toString(), eventType: 'MESSAGE']
+  /**
+   * REST history shape. Carries the same attachment fields as the live STOMP event,
+   * so chat.js renders restored and live messages identically.
+   * Attachments for the whole page are loaded with one query.
+   */
+  List<Map> toMaps(List<ChatMessage> rows) {
+    List<Long> ids = rows.findResults { it.attachmentId }.unique()
+    Map<Long, ChatAttachment> attachments = ids ?
+      ChatAttachment.findAllByIdInList(ids).collectEntries { [(it.id): it] } : [:]
+
+    rows.collect { ChatMessage m ->
+      toMap(m, m.attachmentId ? attachments[m.attachmentId] : null)
+    }
+  }
+
+  /** Single row; `att` is ignored unless it belongs to the same room as the message. */
+  Map toMap(ChatMessage m, ChatAttachment att) {
+    Map map = [id       : m.id, sender: m.senderId.toString(), roomId: m.roomId,
+               content  : m.content ?: '', messageType: m.messageType,
+               timestamp: m.dateCreated.toInstant().toString(), eventType: 'MESSAGE']
+
+    if (att && att.roomId == m.roomId) {
+      map.attachmentId = att.id
+      map.attachmentName = att.originalName
+      map.attachmentType = att.contentType
+      map.attachmentSize = att.sizeBytes
+    }
+    map
   }
 }

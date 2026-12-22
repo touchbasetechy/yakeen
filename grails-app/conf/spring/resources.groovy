@@ -19,6 +19,8 @@ beans = {
     dbConnectivityStartupChecker = ref('dbConnectivityStartupChecker')
   }
 
+  rabbitHealthService(RabbitHealthService)
+
   chatMessageProcessingService(ChatMessageProcessingService)
   chatMessagePublisherService(ChatMessagePublisherService) { bean -> bean.autowire = 'byType' }
   chatWebSocketController(ChatWebSocketController)

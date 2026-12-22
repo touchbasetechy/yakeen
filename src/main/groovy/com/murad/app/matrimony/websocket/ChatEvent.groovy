@@ -16,6 +16,12 @@ class ChatEvent {
   String timestamp         // ISO-8601 string for JS Date
   String eventType         // MESSAGE | JOIN | LEAVE | TYPING | STOP_TYPING
 
+  // attachment fields read by chat.js (buildAttachment)
+  Long attachmentId
+  String attachmentName
+  String attachmentType
+  Long attachmentSize
+
   static ChatEvent fromPayload(ChatPayload p, Long id, String ts) {
     new ChatEvent(
       id: id,

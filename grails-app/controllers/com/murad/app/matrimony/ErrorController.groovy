@@ -1,5 +1,8 @@
 package com.murad.app.matrimony
 
+import grails.plugin.springsecurity.annotation.Secured
+
+@Secured('permitAll')
 class ErrorController {
 
   def serverError() {
@@ -48,7 +51,7 @@ class ErrorController {
 
   def dbDown(Exception exception) {
     def requestUri = request.getAttribute('javax.servlet.error.request_uri') ?: request.forwardURI
-  
+
     log.error("Unhandled exception", exception)
 
     respond([
